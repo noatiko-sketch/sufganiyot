@@ -13,7 +13,7 @@
   --line: #ded2c4;
   --danger: #8b2544;
   --radius: 24px;
-  --control-radius: 13px;
+  --control-radius: 15px;
   --shadow: 0 12px 34px #34295824;
   font-family: "Noto Sans Hebrew", "Arial Hebrew", Arial, sans-serif;
   font-optical-sizing: auto;
@@ -193,7 +193,7 @@ h1, h2, h3 {
   margin-inline-end: 8px;
   padding-inline: 10px;
   border: 0;
-  border-radius: 8px;
+  border-radius: var(--control-radius);
   background: var(--lavender);
   color: var(--ink);
   font: inherit;
@@ -227,16 +227,16 @@ h1, h2, h3 {
   min-block-size: 48px;
   padding: 8px 14px;
   border-radius: var(--control-radius);
-  background: var(--lavender);
+  background: #e9ddff;
   font-size: 1rem;
-  font-weight: 700;
+  font-weight: 800;
   line-height: 1.25;
   overflow-wrap: anywhere;
 }
 
 .dialog-button.primary {
-  background: var(--ink);
-  color: var(--paper);
+  background: var(--yellow);
+  color: var(--ink);
 }
 
 .dialog-button.danger {
@@ -338,7 +338,7 @@ h1, h2, h3 {
   flex: none;
   max-inline-size: 40%;
   padding-inline: 11px;
-  background: var(--pink);
+  background: var(--yellow);
   font-size: .875rem;
 }
 
@@ -369,7 +369,7 @@ h1, h2, h3 {
   inline-size: 48px;
   block-size: 48px;
   padding: 0;
-  border-radius: 50%;
+  border-radius: var(--control-radius);
   background: var(--orange);
   color: var(--ink);
 }
@@ -427,7 +427,6 @@ h1, h2, h3 {
   block-size: auto;
   margin-inline-end: 4px;
   transform: rotate(-10deg);
-  filter: drop-shadow(0 7px 0 #84311b36);
   pointer-events: none;
   user-select: none;
 }
@@ -575,8 +574,9 @@ h1, h2, h3 {
 
 button.rank-name {
   min-block-size: 44px;
-  padding: 0;
-  background: transparent;
+  padding: 4px 7px;
+  border-radius: 9px;
+  background: #fffaf195;
   text-align: start;
   text-decoration: underline;
   text-underline-offset: .16em;
@@ -642,8 +642,8 @@ button.rank-name {
   min-block-size: 48px;
   padding: 7px 16px;
   border-radius: var(--control-radius);
-  background: var(--ink);
-  color: var(--paper);
+  background: var(--yellow);
+  color: var(--ink);
   font-weight: 700;
 }
 
@@ -676,7 +676,7 @@ button.rank-name {
   padding: 6px 2px 8px;
   border-radius: var(--control-radius);
   font-size: .875rem;
-  font-weight: 700;
+  font-weight: 800;
   line-height: 1.1;
   touch-action: manipulation;
 }
@@ -689,12 +689,28 @@ button.rank-name {
   user-select: none;
 }
 
+.latke-mark {
+  display: block;
+  flex: none;
+  inline-size: 20px;
+  aspect-ratio: 1;
+  border-radius: 43% 57% 48% 52% / 56% 44% 56% 44%;
+  background: var(--yellow);
+  border: 2px solid #a05b28;
+}
+
+.food-button .latke-mark {
+  inline-size: 43px;
+  margin-block: 1px;
+  border-width: 3px;
+}
+
 .food-button:active:not(:disabled) img {
   transform: scale(.88) rotate(-6deg);
 }
 
 .donut-button {
-  background: var(--pink);
+  background: #f58a6b;
 }
 
 .latke-button {
@@ -875,4 +891,63 @@ button.rank-name {
   height: 5px;
   border-radius: 50%;
   background: currentColor;
+}
+
+.flow-screen {
+  display: grid;
+  align-items: center;
+  min-block-size: 100vh;
+  min-block-size: 100dvh;
+  inline-size: min(100%, 720px);
+  margin-inline: auto;
+  padding: max(24px, env(safe-area-inset-top)) 24px max(32px, env(safe-area-inset-bottom));
+  background: var(--pink);
+}
+
+.flow-screen[data-view="create"] {
+  background: var(--green);
+}
+
+.flow-content {
+  display: grid;
+  gap: 20px;
+  inline-size: min(100%, 420px);
+  margin-inline: auto;
+}
+
+.flow-art {
+  inline-size: clamp(124px, 36vmin, 210px);
+  block-size: auto;
+  justify-self: center;
+}
+
+.flow-content h1 {
+  font-size: clamp(2rem, 8vw, 3.75rem);
+  font-weight: 900;
+  line-height: 1;
+  text-align: center;
+  letter-spacing: -.045em;
+  overflow-wrap: anywhere;
+}
+
+.flow-body form {
+  display: grid;
+  gap: 14px;
+}
+
+.flow-body .dialog-button {
+  inline-size: 100%;
+  min-block-size: 54px;
+}
+
+.flow-back {
+  justify-self: start;
+  background: var(--paper);
+}
+
+.dialog-button:active:not(:disabled),
+.settings-button:active:not(:disabled),
+.food-button:active:not(:disabled),
+button.rank-name:active {
+  filter: brightness(.89);
 }

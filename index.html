@@ -5,10 +5,11 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#f5efff">
   <title>סופגניות ולביבות</title>
-  <link rel="stylesheet" href="./style.css">
-  <script type="module" src="./main.js"></script>
+  <link rel="stylesheet" href="./style.css?v=2">
+  <script type="module" src="./main.js?v=2"></script>
 </head>
 <body>
+  <main id="flow-screen" class="flow-screen" aria-labelledby="flow-title" hidden></main>
   <div class="shell">
     <header class="topbar">
       <button type="button" id="settings" class="settings-button" aria-label="הגדרות" title="הגדרות">
@@ -25,7 +26,7 @@
           <h1 id="title">סופגניות<br>ולביבות<span>.</span></h1>
         </div>
         <div class="sunburst" aria-hidden="true"></div>
-        <img src="./assets/sufganiyah.webp" class="hero-food" alt="" width="552" height="492">
+        <img src="./assets/sufganiyah.webp?v=2" class="hero-food" alt="" width="320" height="320">
       </section>
       <section class="ranking" aria-labelledby="heading">
         <div class="ranking-header">
@@ -42,18 +43,18 @@
     </main>
     <footer class="counterbar" aria-label="ספירה אישית">
       <button type="button" class="food-button donut-button" id="add-donut" aria-label="הוספת סופגנייה" disabled>
-        <img src="./assets/sufganiyah.webp" width="552" height="492" alt="">
+        <img src="./assets/sufganiyah.webp?v=2" width="320" height="320" alt="">
         <span>+ סופגנייה</span>
       </button>
       <div class="personal-counter">
         <strong>הספירה שלי</strong>
         <div class="personal-counts" role="status" aria-atomic="true">
-          <span><img src="./assets/sufganiyah.webp" alt="סופגניות:"><b id="my-donuts">0</b></span>
-          <span><img src="./assets/levivah.webp" alt="לביבות:"><b id="my-latkes">0</b></span>
+          <span><img src="./assets/sufganiyah.webp?v=2" alt="סופגניות:"><b id="my-donuts">0</b></span>
+          <span><i class="latke-mark" role="img" aria-label="לביבות:"></i><b id="my-latkes">0</b></span>
         </div>
       </div>
       <button type="button" class="food-button latke-button" id="add-latke" aria-label="הוספת לביבה" disabled>
-        <img src="./assets/levivah.webp" width="582" height="383" alt="">
+        <i class="latke-mark" aria-hidden="true"></i>
         <span>+ לביבה</span>
       </button>
     </footer>

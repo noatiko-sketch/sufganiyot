@@ -1,7 +1,7 @@
 import { restorePreviewProfile } from "./profile-transfer.js";
 import { createApi } from './api.js';
 import { service } from './config.js';
-import { copyInvite, createDialogs } from './dialogs.js';
+import { copyInvite, createDialogs } from './dialogs.js?v=2';
 
 await restorePreviewProfile();
 const api = createApi(service);
@@ -53,9 +53,15 @@ function rememberGroup(id) {
 function foodTag(food, count) {
   const donut = food === 'donuts';
   const tag = document.createElement('span');
-  const image = document.createElement('img');
-  image.src = donut ? './assets/sufganiyah.webp' : './assets/levivah.webp';
-  image.alt = donut ? 'סופגניות:' : 'לביבות:';
+  const image = document.createElement(donut ? 'img' : 'i');
+  if (donut) {
+    image.src = './assets/sufganiyah.webp?v=2';
+    image.alt = 'סופגניות:';
+  } else {
+    image.className = 'latke-mark';
+    image.setAttribute('role', 'img');
+    image.setAttribute('aria-label', 'לביבות:');
+  }
   tag.append(image, document.createTextNode(String(count)));
   return tag;
 }
@@ -72,12 +78,15 @@ const avatarColumns = [4.761905, 34.920635, 65.079365, 95.238095];
 const avatarRows = [5.520833, 47.916667, 89.583333];
 
 function participantAvatar(id, context = '') {
-  const index = [...id].reduce((hash, char) => (hash * 31 + char.charCodeAt(0)) % 12, 0);
+  // Registration assigns a random, permanent UUID. Its mix selects the same
+  // illustration in every group and browser without another stored value.
+  const variantCount = avatarColumns.length * avatarRows.length;
+  const index = [...id].reduce((hash, char) => (hash * 31 + char.charCodeAt(0)) % variantCount, 0);
   const avatar = document.createElement('span');
   avatar.className = context ? `rank-avatar ${context}` : 'rank-avatar';
   avatar.setAttribute('aria-hidden', 'true');
   avatar.setAttribute('style',
-    `--avatar-column: ${avatarColumns[index % 4]}%; --avatar-row: ${avatarRows[Math.floor(index / 4)]}%`
+    `--avatar-column: ${avatarColumns[index % avatarColumns.length]}%; --avatar-row: ${avatarRows[Math.floor(index / avatarColumns.length)]}%`
   );
   return avatar;
 }

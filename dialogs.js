@@ -74,7 +74,7 @@ async function runAction(control, status, action) {
   }
 }
 
-function formAction(form, label, status, action) {
+function formAction(form, label, status, action, back) {
   const submit = element('button', 'dialog-button primary', label);
   submit.type = 'submit';
   const actions = element('div', 'dialog-actions');
@@ -82,7 +82,14 @@ function formAction(form, label, status, action) {
   form.append(actions, status);
   form.addEventListener('submit', (event) => {
     event.preventDefault();
-    void runAction(submit, status, action);
+    void runAction(submit, status, async () => {
+      if (back) back.disabled = true;
+      try {
+        await action();
+      } finally {
+        if (back) back.disabled = false;
+      }
+    });
   });
 }
 
@@ -169,37 +176,59 @@ export async function copyInvite(input, status, isCurrent) {
 }
 
 export function createDialogs(handlers) {
+  const screen = document.getElementById('flow-screen');
+  const game = document.querySelector('.shell');
   const dialog = element('dialog', 'app-dialog');
   dialog.dir = 'rtl';
   dialog.setAttribute('aria-labelledby', 'app-dialog-title');
   document.body.append(dialog);
-  let current = '';
   let initialFocus;
+  let screenFocus;
 
   function close() {
+    if (!screen.hidden) {
+      screen.hidden = true;
+      screen.replaceChildren();
+      game.hidden = false;
+      if (screenFocus?.isConnected) screenFocus.focus();
+    }
     if (dialog.open) dialog.close();
-    current = '';
   }
 
-  dialog.addEventListener('cancel', (event) => {
-    if (current === 'onboarding') event.preventDefault();
-    else current = '';
-  });
+  function showScreen(view, title, { back } = {}) {
+    screenFocus = dialog.open ? initialFocus : document.activeElement;
+    if (dialog.open) dialog.close();
+    const content = element('div', 'flow-content');
+    if (back) content.append(button('חזרה', back, 'flow-back'));
+    const art = element('img', 'flow-art');
+    art.src = './assets/sufganiyah.webp?v=2';
+    art.alt = '';
+    art.width = 320;
+    art.height = 320;
+    const heading = element('h1', '', title);
+    heading.id = 'flow-title';
+    heading.tabIndex = -1;
+    const body = element('div', 'flow-body');
+    content.append(art, heading, body);
+    screen.replaceChildren(content);
+    screen.dataset.view = view;
+    screen.hidden = false;
+    game.hidden = true;
+    heading.focus();
+    return body;
+  }
 
-  function show(view, title, { back } = {}) {
+  function show(title, { back } = {}) {
     if (!dialog.open) initialFocus = document.activeElement;
-    current = view;
     const header = element('header', 'dialog-header');
     const heading = element('h2', '', title);
     heading.id = 'app-dialog-title';
     heading.tabIndex = -1;
     if (back) header.append(button('חזרה', back, 'dialog-back'));
     header.append(heading);
-    if (view !== 'onboarding') {
-      const exit = button('×', close, 'dialog-close');
-      exit.setAttribute('aria-label', 'סגירה');
-      header.append(exit);
-    }
+    const exit = button('×', close, 'dialog-close');
+    exit.setAttribute('aria-label', 'סגירה');
+    header.append(exit);
     const body = element('div', 'dialog-body');
     dialog.replaceChildren(header, body);
     if (!dialog.open) dialog.showModal();
@@ -208,11 +237,12 @@ export function createDialogs(handlers) {
   }
 
   dialog.addEventListener('close', () => {
-    if (!dialog.open && initialFocus?.isConnected) initialFocus.focus();
+    if (screen.hidden && !dialog.open && initialFocus?.isConnected) initialFocus.focus();
   });
 
   function onboarding({ group, warning } = {}) {
-    const body = show('onboarding', group?.name ? `הצטרפות לקבוצה ${group.name}` : 'איך קוראים לך?');
+    const title = group ? (group.name ? `הצטרפות לקבוצה ${group.name}` : 'הצטרפות לקבוצה') : 'איך קוראים לך?';
+    const body = showScreen('onboarding', title);
     const form = element('form');
     const input = nameField();
     input.autocomplete = 'nickname';
@@ -224,11 +254,10 @@ export function createDialogs(handlers) {
     });
     if (warning) status.textContent = warning;
     body.append(form);
-    input.focus();
   }
 
   function settings(state = handlers.getState()) {
-    const body = show('settings', 'הגדרות');
+    const body = show('הגדרות');
     const nameForm = element('form');
     const input = nameField(state.me.name);
     input.autocomplete = 'nickname';
@@ -269,12 +298,12 @@ export function createDialogs(handlers) {
       });
       managed.append(control);
     }
-    managed.append(button('יצירת קבוצה חדשה', createGroup, 'primary'), managedStatus);
+    managed.append(button('יצירת קבוצה חדשה', () => createGroup(true), 'primary'), managedStatus);
     body.append(managed);
   }
 
   function editCounts(me) {
-    const body = show('counts', 'עריכת הספירה שלי');
+    const body = show('עריכת הספירה שלי');
     const form = element('form');
     const donuts = countField('donuts', me.donuts);
     const latkes = countField('latkes', me.latkes);
@@ -288,8 +317,13 @@ export function createDialogs(handlers) {
     donuts.focus();
   }
 
-  function createGroup() {
-    const body = show('create', 'יצירת קבוצה חדשה', { back: () => settings() });
+  function createGroup(fromSettings = false) {
+    const body = showScreen('create', 'יצירת קבוצה חדשה', {
+      back: () => {
+        close();
+        if (fromSettings) settings();
+      }
+    });
     const form = element('form');
     const input = nameField();
     const status = statusLine();
@@ -297,14 +331,16 @@ export function createDialogs(handlers) {
     form.append(field('שם הקבוצה', input));
     formAction(form, 'יצירת קבוצה', status, async () => {
       await handlers.createGroup(nameValue(input), groupId);
-      if (body.isConnected && dialog.open) close();
-    });
+      if (body.isConnected) {
+        close();
+        document.getElementById('copy-group-link').focus();
+      }
+    }, screen.querySelector('.flow-back'));
     body.append(form);
-    input.focus();
   }
 
   function manageGroup({ group, members }) {
-    const body = show('manage', 'ניהול הקבוצה', { back: () => settings() });
+    const body = show('ניהול הקבוצה', { back: () => settings() });
     const form = element('form');
     const input = nameField(group.name);
     const imageInput = element('input');

@@ -1,0 +1,62 @@
+<!doctype html>
+<html lang="he" dir="rtl">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#f5efff">
+  <title>סופגניות ולביבות</title>
+  <link rel="stylesheet" href="./style.css">
+  <script type="module" src="./main.js"></script>
+</head>
+<body>
+  <div class="shell">
+    <header class="topbar">
+      <button type="button" id="settings" class="settings-button" aria-label="הגדרות" title="הגדרות">
+        <span class="menu-dots" aria-hidden="true"><i></i><i></i><i></i><i></i></span>
+      </button>
+      <p id="group-label" class="group-label" hidden></p>
+      <button type="button" id="copy-group-link" class="dialog-button" hidden>העתקת קישור</button>
+    </header>
+    <input id="header-invite-link" class="dialog-link" type="url" dir="ltr" aria-label="קישור להזמנה לקבוצה" readonly hidden>
+    <p id="header-invite-status" class="dialog-status" role="status"></p>
+    <main>
+      <section class="hero" aria-labelledby="title">
+        <div class="hero-copy">
+          <h1 id="title">סופגניות<br>ולביבות<span>.</span></h1>
+        </div>
+        <div class="sunburst" aria-hidden="true"></div>
+        <img src="./assets/sufganiyah.webp" class="hero-food" alt="" width="552" height="492">
+      </section>
+      <section class="ranking" aria-labelledby="heading">
+        <div class="ranking-header">
+          <h2 id="heading">טבלת דירוג</h2>
+          <span id="participant-count" hidden></span>
+        </div>
+        <p id="notice" role="status" hidden></p>
+        <div id="empty" class="empty-state" hidden>
+          <p id="empty-text"></p>
+          <button id="empty-action" class="dialog-button primary" type="button" hidden></button>
+        </div>
+        <ol id="board" aria-label="דירוג משתתפים"></ol>
+      </section>
+    </main>
+    <footer class="counterbar" aria-label="ספירה אישית">
+      <button type="button" class="food-button donut-button" id="add-donut" aria-label="הוספת סופגנייה" disabled>
+        <img src="./assets/sufganiyah.webp" width="552" height="492" alt="">
+        <span>+ סופגנייה</span>
+      </button>
+      <div class="personal-counter">
+        <strong>הספירה שלי</strong>
+        <div class="personal-counts" role="status" aria-atomic="true">
+          <span><img src="./assets/sufganiyah.webp" alt="סופגניות:"><b id="my-donuts">0</b></span>
+          <span><img src="./assets/levivah.webp" alt="לביבות:"><b id="my-latkes">0</b></span>
+        </div>
+      </div>
+      <button type="button" class="food-button latke-button" id="add-latke" aria-label="הוספת לביבה" disabled>
+        <img src="./assets/levivah.webp" width="582" height="383" alt="">
+        <span>+ לביבה</span>
+      </button>
+    </footer>
+  </div>
+</body>
+</html>

@@ -1,0 +1,349 @@
+import { restorePreviewProfile } from "./profile-transfer.js";
+import { createApi } from './api.js';
+import { service } from './config.js';
+import { copyInvite, createDialogs } from './dialogs.js';
+
+await restorePreviewProfile();
+const api = createApi(service);
+const els = Object.fromEntries([
+  'settings', 'copy-group-link', 'header-invite-link', 'header-invite-status',
+  'group-label', 'participant-count', 'notice', 'empty', 'empty-text',
+  'empty-action', 'board', 'add-donut', 'add-latke', 'my-donuts', 'my-latkes'
+].map((id) => [id, document.getElementById(id)]));
+
+const playerKey = 'hanukkah.player';
+const groupKey = 'hanukkah.group';
+let token = localStorage.getItem(playerKey) || crypto.randomUUID();
+let activeGroupId = localStorage.getItem(groupKey);
+let invite = new URL(location.href).searchParams.get('group')?.toLowerCase() ?? null;
+let snapshot = { me: null, groups: [], board: [] };
+let displayedGroupId = null;
+let headerInviteAttempt = 0;
+let displayedRows = '';
+let queue = Promise.resolve();
+let incrementsPending = 0;
+const pending = { donuts: 0, latkes: 0 };
+
+function message(error) {
+  return ({
+    group_not_found: 'הקבוצה לא נמצאה.',
+    removed_from_group: 'הוסרת מהקבוצה הזו.',
+    group_owner_required: 'רק מנהל הקבוצה יכול לבצע את הפעולה.',
+    invalid_group: 'קישור ההזמנה אינו תקין.'
+  })[error.code] || 'לא הצלחנו להתחבר. אפשר לנסות שוב.';
+}
+
+function notice(text = '') {
+  els.notice.textContent = text;
+  els.notice.hidden = !text;
+}
+
+function serialized(operation) {
+  const next = queue.then(operation);
+  queue = next.catch(() => {});
+  return next;
+}
+
+function rememberGroup(id) {
+  activeGroupId = id;
+  if (id) localStorage.setItem(groupKey, id);
+  else localStorage.removeItem(groupKey);
+}
+
+function foodTag(food, count) {
+  const donut = food === 'donuts';
+  const tag = document.createElement('span');
+  const image = document.createElement('img');
+  image.src = donut ? './assets/sufganiyah.webp' : './assets/levivah.webp';
+  image.alt = donut ? 'סופגניות:' : 'לביבות:';
+  tag.append(image, document.createTextNode(String(count)));
+  return tag;
+}
+
+function textNode(className, text, tag = 'span') {
+  const element = document.createElement(tag);
+  element.className = className;
+  element.textContent = text;
+  return element;
+}
+
+// Each frame is a 340 × 340 crop of the original 1600 × 1300 artwork.
+const avatarColumns = [4.761905, 34.920635, 65.079365, 95.238095];
+const avatarRows = [5.520833, 47.916667, 89.583333];
+
+function participantAvatar(id, context = '') {
+  const index = [...id].reduce((hash, char) => (hash * 31 + char.charCodeAt(0)) % 12, 0);
+  const avatar = document.createElement('span');
+  avatar.className = context ? `rank-avatar ${context}` : 'rank-avatar';
+  avatar.setAttribute('aria-hidden', 'true');
+  avatar.setAttribute('style',
+    `--avatar-column: ${avatarColumns[index % 4]}%; --avatar-row: ${avatarRows[Math.floor(index / 4)]}%`
+  );
+  return avatar;
+}
+
+function render() {
+  const { me, groups, board } = snapshot;
+  const group = groups.find((item) => item.id === activeGroupId);
+  const groupId = group?.id ?? null;
+  const inviteControl = els['copy-group-link'];
+  if (displayedGroupId !== groupId || !group?.owner) {
+    headerInviteAttempt++;
+    els['header-invite-link'].hidden = true;
+    els['header-invite-status'].textContent = '';
+  }
+  displayedGroupId = groupId;
+  inviteControl.hidden = !group?.owner;
+  const rows = board.map((item) => {
+    const own = item.id === me?.id;
+    const donuts = item.donuts + (own ? pending.donuts : 0);
+    const latkes = item.latkes + (own ? pending.latkes : 0);
+    return { ...item, donuts, latkes, total: donuts + latkes };
+  });
+  rows.sort((a, b) => b.total - a.total || a.id.localeCompare(b.id));
+  els['group-label'].replaceChildren();
+  if (group?.image) {
+    const image = document.createElement('img');
+    image.src = group.image;
+    image.alt = '';
+    els['group-label'].append(image);
+  }
+  if (group) els['group-label'].append(textNode('', group.name));
+  els['group-label'].hidden = !group;
+  els['participant-count'].hidden = !group;
+  els['participant-count'].textContent = rows.length === 1 ? 'משתתף אחד' : `${rows.length} משתתפים`;
+  els['my-donuts'].textContent = (me?.donuts ?? 0) + pending.donuts;
+  els['my-latkes'].textContent = (me?.latkes ?? 0) + pending.latkes;
+  els['add-donut'].disabled = !me;
+  els['add-latke'].disabled = !me;
+  els.empty.hidden = Boolean(group) || !me;
+  els['empty-text'].textContent = 'עדיין אין לך קבוצה.';
+  els['empty-action'].hidden = !me;
+  els['empty-action'].textContent = 'יצירת קבוצה חדשה';
+  const rowState = JSON.stringify([groupId, me?.id, rows]);
+  if (rowState === displayedRows) return;
+  displayedRows = rowState;
+  const existingEditButton = els.board.querySelector('button.rank-name');
+  const editingNameFocused = existingEditButton && document.activeElement === existingEditButton;
+  els.board.replaceChildren(...rows.map((item, index) => {
+    const row = textNode('rank-row', '', 'li');
+    const own = item.id === me.id;
+    row.classList.toggle('leader', index === 0);
+    row.classList.toggle('mine', own);
+    const name = (own && existingEditButton) || textNode('rank-name', item.name, own ? 'button' : 'bdi');
+    name.textContent = item.name;
+    name.title = item.name;
+    if (own) {
+      name.type = 'button';
+      name.setAttribute('aria-label', `עריכת הספירה של ${item.name}`);
+      if (!existingEditButton) {
+        name.addEventListener('click', () => dialogs.editCounts({
+          ...snapshot.me,
+          donuts: snapshot.me.donuts + pending.donuts,
+          latkes: snapshot.me.latkes + pending.latkes
+        }));
+      }
+    }
+    const foods = textNode('rank-foods', '');
+    foods.append(foodTag('donuts', item.donuts), foodTag('latkes', item.latkes));
+    const total = textNode('rank-total', String(item.total), 'strong');
+    total.setAttribute('aria-label', `סך הכול ${item.total}`);
+    const person = document.createElement('div');
+    person.className = 'rank-person';
+    person.append(participantAvatar(item.id), name);
+    row.append(textNode('rank-number', String(index + 1)), person, foods, total);
+    return row;
+  }));
+  if (editingNameFocused && existingEditButton.isConnected) existingEditButton.focus();
+}
+
+async function refresh(preferred = activeGroupId) {
+  let next = await api.state(token, preferred);
+  const selected = next.groups.find((group) => group.id === preferred) || next.groups[0];
+  if (selected && selected.id !== preferred) next = await api.state(token, selected.id);
+  snapshot = next;
+  rememberGroup(selected?.id ?? null);
+  render();
+}
+
+function inviteUrl(group) {
+  const url = new URL(location.href);
+  url.search = '';
+  url.hash = '';
+  url.searchParams.set('group', group);
+  return url.toString();
+}
+
+function clearInvite() {
+  if (invite === null) return;
+  invite = null;
+  const url = new URL(location.href);
+  url.searchParams.delete('group');
+  history.replaceState(null, '', url);
+}
+
+async function openOnboarding() {
+  if (invite === null) {
+    dialogs.onboarding();
+    return;
+  }
+  try {
+    dialogs.onboarding({ group: await api.inviteInfo(invite) });
+  } catch (error) {
+    if (error.code === 'group_not_found') {
+      clearInvite();
+      dialogs.onboarding({ warning: message(error) });
+    } else {
+      dialogs.onboarding({ group: { id: invite }, warning: message(error) });
+    }
+  }
+}
+
+async function joinGroup(id) {
+  await api.joinGroup(token, id);
+  await refresh(id);
+  clearInvite();
+  notice();
+}
+
+async function groupDetails(id) {
+  const data = await api.state(token, id);
+  const group = data.groups.find((item) => item.id === id);
+  if (!group) throw Object.assign(new Error('group_not_found'), { code: 'group_not_found' });
+  return { group, members: data.board };
+}
+
+const dialogs = createDialogs({
+  participantAvatar,
+  getState: () => ({ ...snapshot, activeGroupId }),
+  inviteUrl,
+  async createProfile(name, invitedGroupId) {
+    await serialized(async () => {
+      await api.register(token, name);
+      localStorage.setItem(playerKey, token);
+      if (invitedGroupId) await joinGroup(invitedGroupId);
+      else await refresh();
+    });
+    notice();
+  },
+  renameProfile: (name) => serialized(async () => {
+    await api.rename(token, name);
+    await refresh();
+  }),
+  editCounts: ({ donuts, latkes }) => serialized(async () => {
+    const totals = await api.setCounts(token, donuts, latkes);
+    setPersonalTotals(totals);
+    render();
+  }),
+  selectGroup: (id) => serialized(async () => {
+    await refresh(id);
+    notice();
+  }),
+  getGroup: (id) => serialized(() => groupDetails(id)),
+  createGroup: (name, groupId) => serialized(async () => {
+    const id = await api.createGroup(token, name, groupId);
+    await refresh(id);
+    notice();
+  }),
+  updateGroup: (id, { name, image }) => serialized(async () => {
+    await api.updateGroup(token, id, name, image);
+    await refresh();
+  }),
+  removeMember: (id, member) => serialized(async () => {
+    await api.removeMember(token, id, member);
+    await refresh();
+  })
+});
+
+function setPersonalTotals(totals) {
+  Object.assign(snapshot.me, totals);
+  const row = snapshot.board.find((member) => member.id === snapshot.me.id);
+  if (row) Object.assign(row, totals);
+}
+
+function increment(food) {
+  if (!snapshot.me) return;
+  const action = crypto.randomUUID();
+  pending[food]++;
+  incrementsPending++;
+  notice();
+  render();
+  void serialized(async () => {
+    try {
+      const totals = await api.increment(token, food, action);
+      setPersonalTotals(totals);
+    } catch {
+      notice('החיבור נקטע לפני שקיבלנו אישור שהלחיצה נשמרה.');
+    } finally {
+      pending[food]--;
+      incrementsPending--;
+      render();
+    }
+  });
+}
+
+els.settings.addEventListener('click', () => {
+  if (snapshot.me) dialogs.settings();
+  else void start();
+});
+els['copy-group-link'].addEventListener('click', async () => {
+  const group = snapshot.groups.find((item) => item.id === activeGroupId);
+  if (!group?.owner) return;
+  const attempt = ++headerInviteAttempt;
+  const input = els['header-invite-link'];
+  const status = els['header-invite-status'];
+  input.value = inviteUrl(group.id);
+  status.textContent = '';
+  await copyInvite(input, status, () => attempt === headerInviteAttempt);
+});
+els['empty-action'].addEventListener('click', () => dialogs.createGroup());
+els['add-donut'].addEventListener('click', () => increment('donuts'));
+els['add-latke'].addEventListener('click', () => increment('latkes'));
+
+async function start() {
+  if (!localStorage.getItem(playerKey)) {
+    await openOnboarding();
+    return;
+  }
+  try {
+    await serialized(async () => {
+      if (invite === null) {
+        await refresh();
+        notice();
+        return;
+      }
+      try {
+        await joinGroup(invite);
+      } catch (error) {
+        if (error.code === 'player_not_found') throw error;
+        await refresh();
+        if (error.code === 'group_not_found' || error.code === 'removed_from_group') clearInvite();
+        notice(message(error));
+      }
+    });
+  } catch (error) {
+    if (error.code === 'player_not_found') {
+      localStorage.removeItem(playerKey);
+      token = crypto.randomUUID();
+      await openOnboarding();
+    } else {
+      notice('לא הצלחנו לטעון את הספירה. אפשר לנסות שוב דרך כפתור ההגדרות.');
+    }
+  }
+}
+
+let polling = false;
+async function poll() {
+  if (polling || !snapshot.me || document.hidden || incrementsPending) return;
+  polling = true;
+  try {
+    await serialized(() => refresh());
+  } catch {
+    // Keep the last synchronized standings visible while reconnecting.
+  } finally {
+    polling = false;
+  }
+}
+document.addEventListener('visibilitychange', () => void poll());
+setInterval(poll, 3500);
+void start();

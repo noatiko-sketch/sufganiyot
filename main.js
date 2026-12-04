@@ -145,6 +145,10 @@ function foodTag(food, count, tag = document.createElement('span')) {
   return tag;
 }
 
+function foodBox(food, count) {
+  return foodTag(food, count, textNode('food-chip', ''));
+}
+
 const myFoodButtons = new Map();
 
 // Kept across renders, so focus can return to the button after the ranking is rebuilt.
@@ -243,7 +247,7 @@ function render() {
     const name = textNode('rank-name', item.name, 'bdi');
     name.title = item.name;
     const foods = textNode('rank-foods', '');
-    const food = own ? myFoodButton : foodTag;
+    const food = own ? myFoodButton : foodBox;
     foods.append(food('donuts', item.donuts), food('latkes', item.latkes));
     const total = textNode('rank-total', String(item.total), 'strong');
     total.setAttribute('aria-label', `סך הכול ${item.total}`);

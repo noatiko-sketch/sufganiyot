@@ -702,7 +702,6 @@ h1, h2, h3 {
   gap: 7px;
 }
 
-.rank-foods span,
 .personal-counts span {
   display: flex;
   align-items: center;
@@ -711,7 +710,6 @@ h1, h2, h3 {
   unicode-bidi: isolate;
 }
 
-.rank-foods img,
 .personal-counts img {
   flex: none;
   inline-size: 20px;
@@ -720,25 +718,12 @@ h1, h2, h3 {
 }
 
 .rank-foods {
-  flex-wrap: wrap;
-  min-inline-size: 0;
-  font-size: .875rem;
+  gap: 6px;
+  min-inline-size: max-content;
   font-variant-numeric: tabular-nums;
 }
 
-.rank-foods span {
-  min-inline-size: 0;
-  white-space: normal;
-  overflow-wrap: anywhere;
-}
-
-.rank-row.mine .rank-foods {
-  flex-wrap: nowrap;
-  gap: 6px;
-  min-inline-size: max-content;
-}
-
-/* My own counts are buttons: picture above number keeps them narrow on small phones. */
+/* Every participant's counts look the same; only my own are buttons. */
 .rank-foods .food-chip {
   display: flex;
   flex-direction: column;
@@ -1037,12 +1022,6 @@ button.food-button.is-pressed:not(:disabled) {
     block-size: 44px;
   }
 
-  .rank-foods {
-    gap: 16px;
-    font-size: .9375rem;
-  }
-
-  .rank-foods span,
   .personal-counts span {
     gap: 5px;
   }
@@ -1092,11 +1071,6 @@ button.food-button.is-pressed:not(:disabled) {
 
   .rank-foods {
     gap: 4px;
-  }
-
-  .rank-foods :is(img, .latke-mark) {
-    inline-size: 16px;
-    block-size: 16px;
   }
 
   .rank-number {

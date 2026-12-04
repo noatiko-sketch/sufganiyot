@@ -798,10 +798,56 @@ as $$
     select donut_game_private.game_remove_member(p_token, p_group, p_member);
 $$;
 
+-- All groups ranked by their total. Group ids are the invitation secret, so they are not returned.
+create or replace function donut_game_private.game_groups(p_token uuid)
+returns jsonb
+language plpgsql
+stable
+security definer
+set search_path = ''
+as $$
+declare
+    v_player uuid := donut_game_private.player_id(p_token);
+begin
+    return coalesce((
+        select jsonb_agg(
+            jsonb_build_object(
+                'name', ranked.name, 'image', ranked.image, 'icon', ranked.icon,
+                'donuts', ranked.donuts, 'latkes', ranked.latkes, 'mine', ranked.mine
+            ) order by ranked.donuts + ranked.latkes desc, ranked.name, ranked.id
+        )
+        from (
+            select team.id, team.name, team.image,
+                abs(pg_catalog.hashtext(team.id::text)::bigint) % 24 as icon,
+                sum(competitor.donuts)::bigint as donuts,
+                sum(competitor.latkes)::bigint as latkes,
+                bool_or(competitor.id = v_player)
+                    and donut_game_private.can_access(p_token, team.id) as mine
+            from donut_game_private.groups as team
+            join donut_game_private.members as membership
+                on membership.group_id = team.id and not membership.removed
+            join donut_game_private.players as competitor on competitor.id = membership.player_id
+            group by team.id
+        ) as ranked
+    ), '[]'::jsonb);
+end;
+$$;
+
+create or replace function public.game_groups(p_token uuid)
+returns jsonb
+language sql
+stable
+security invoker
+set search_path = ''
+as $$
+    select donut_game_private.game_groups(p_token);
+$$;
+
 revoke all on all functions in schema donut_game_private from public, anon, authenticated;
 grant usage on schema donut_game_private to anon, authenticated;
 
 revoke all on function
+    public.game_groups(uuid),
     public.game_register(uuid, text),
     public.game_set_icon(uuid, integer),
     public.game_enter(uuid, text, text, integer),
@@ -822,6 +868,7 @@ revoke all on function
 from public, anon, authenticated;
 
 grant execute on function
+    public.game_groups(uuid),
     public.game_register(uuid, text),
     public.game_set_icon(uuid, integer),
     public.game_enter(uuid, text, text, integer),
@@ -839,6 +886,7 @@ grant execute on function
 to anon, authenticated;
 
 grant execute on function
+    donut_game_private.game_groups(uuid),
     donut_game_private.game_register(uuid, text),
     donut_game_private.game_set_icon(uuid, integer),
     donut_game_private.game_enter(uuid, text, text, integer),

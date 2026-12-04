@@ -50,6 +50,14 @@ try {
   assert.ok((await api.state(first, group)).board.some(member => member.name === 'יעלי'));
   await assert.rejects(api.renameInGroup(guest, group, 'שם  אחר'), taken);
   await assert.rejects(api.renameInGroup(guest, hidden, 'זר'), error => error.code === 'removed_from_group');
+  const competition = await api.groups(guest);
+  assert.ok(competition.every(item => !('id' in item)), 'group ids are invitation secrets');
+  assert.equal(competition.find(item => item.name === 'בית').mine, true);
+  assert.equal(competition.find(item => item.name === 'פרטית').mine, false);
+  await api.setCounts(guest, 40, 2);
+  assert.deepEqual((await api.groups(first)).slice(0, 2).map(item => item.donuts + item.latkes), [42, 42]);
+  await assert.rejects(api.groups(crypto.randomUUID()), error => error.code === 'player_not_found');
+  console.log('PASS groups competition');
   console.log('PASS a separate name in every group');
   console.log('PASS names unique inside a group, icons, continuing as an existing member');
 } finally {

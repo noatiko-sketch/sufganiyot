@@ -146,6 +146,23 @@ const gameMethods = {
     return null;
   },
 
+  async game_groups(db, player) {
+    const { results } = await db.prepare(`
+      SELECT g.id, g.name, g.image, sum(p.donuts) AS donuts, sum(p.latkes) AS latkes,
+        max(p.id = ?2) AND ${access('g.id')} AS mine
+      FROM groups AS g
+      JOIN members AS m ON m.group_id = g.id AND m.removed = 0
+      JOIN players AS p ON p.id = m.player_id
+      GROUP BY g.id
+      ORDER BY sum(p.donuts) + sum(p.latkes) DESC, g.name, g.id
+    `).bind(player.hash, player.id).all();
+    return results.map(({ id, ...group }) => ({
+      ...group,
+      icon: [...id].reduce((total, char) => (total * 31 + char.charCodeAt(0)) % 24, 0),
+      mine: Boolean(group.mine)
+    }));
+  },
+
   async game_set_icon(db, player, params) {
     await db.prepare('UPDATE players SET icon = ? WHERE id = ?').bind(validIcon(params.p_icon), player.id).run();
     return null;

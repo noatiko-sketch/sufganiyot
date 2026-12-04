@@ -54,6 +54,7 @@ export function createApi({ url, key, rpcBase } = {}) {
   }
 
   return {
+    groups: (token) => rpc('game_groups', { p_token: token }),
     register: (token, name) => rpc('game_register', { p_token: token, p_name: name }),
     state: (token, group = null) => rpc('game_state', { p_token: token, p_group: group }),
     poll: (token, group = null) => rpc('game_poll', { p_token: token, p_group: group }),

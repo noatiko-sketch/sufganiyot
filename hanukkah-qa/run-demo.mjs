@@ -48,8 +48,9 @@ class Node {
     if (!cancelled) this.close();
   }
   submit() { this.handlers.get('submit')?.({ preventDefault() {} }); }
-  showModal() { this.open = true; }
-  close() { this.open = false; this.handlers.get('close')?.({}); }
+  showModal() { this.open = true; this.opener = this.ownerDocument.activeElement; }
+  // Like a real modal dialog, closing returns focus to what had it before opening.
+  close() { this.open = false; this.opener?.focus(); this.handlers.get('close')?.({}); }
   focus() { this.ownerDocument.activeElement = this; }
   select() { this.selected = true; }
   setSelectionRange() { this.selected = true; }
@@ -245,9 +246,14 @@ async function onboarding(session, name, group) {
   await ready(() => dialog.hidden && session.token(), 'registration or welcome did not complete');
 }
 
-// The header profile button opens the profile directly, with no menu or back step.
+const sideMenu = (session) => session.document.body.querySelector('.side-menu');
+
+// The header profile button opens the side menu; its first entry opens the profile.
 function openProfile(session) {
   session.controls.get('profile').click();
+  assert.equal(sideMenu(session).open, true);
+  el(sideMenu(session), 'BUTTON', 'הפרופיל שלי').click();
+  assert.equal(sideMenu(session).open, false);
   const dialog = session.dialog();
   assert.equal(dialog.open, true);
   assert.equal(dialog.querySelector('h2').textContent, 'הפרופיל שלי');

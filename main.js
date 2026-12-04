@@ -1,8 +1,8 @@
 import { restorePreviewProfile } from "./profile-transfer.js";
-import { createApi } from './api.js?v=9';
+import { createApi } from './api.js?v=19';
 import { track } from './analytics.js?v=1';
 import { service } from './config.js';
-import { createDialogs, iconOf, inviteField, inviteMessage, paintIcon, shareInvite } from './dialogs.js?v=18';
+import { createDialogs, iconOf, inviteField, inviteMessage, paintIcon, shareInvite } from './dialogs.js?v=23';
 
 await restorePreviewProfile();
 const api = createApi(service);
@@ -46,7 +46,7 @@ function message(error) {
     removed_from_group: 'הוסרת מהקבוצה הזו.',
     group_owner_required: 'רק מנהל הקבוצה יכול לבצע את הפעולה.',
     invalid_group: 'קישור ההזמנה אינו תקין.',
-    name_taken: 'השם שלך כבר קיים בקבוצה הזו. אפשר לבחור אותו אם זה אתה, או להכניס שם אחר.'
+    name_taken: 'הכינוי שלך כבר קיים בקבוצה הזו. אפשר לבחור אותו אם זה אתה, או להכניס כינוי אחר.'
   })[error.code] || 'לא הצלחנו להתחבר. אפשר לנסות שוב.';
 }
 
@@ -183,6 +183,40 @@ function textNode(className, text, tag = 'span') {
   return element;
 }
 
+// One ranking row, shared by the participants of a group and by the groups competition.
+function rankRow(index, mine, picture, label, foods, count) {
+  const row = textNode('rank-row', '', 'li');
+  row.classList.toggle('leader', index === 0);
+  row.classList.toggle('mine', mine);
+  const name = textNode('rank-name', label, 'bdi');
+  name.title = label;
+  const total = textNode('rank-total', String(count), 'strong');
+  total.setAttribute('aria-label', `סך הכול ${count}`);
+  const person = document.createElement('div');
+  person.className = 'rank-person';
+  person.append(picture, name);
+  row.append(textNode('rank-number', String(index + 1)), person, foods, total);
+  return row;
+}
+
+function groupRow(group, index) {
+  let picture;
+  if (group.image) {
+    picture = document.createElement('img');
+    picture.className = 'rank-avatar group-picture';
+    picture.src = group.image;
+    picture.alt = '';
+  } else {
+    // A group without a picture of its own gets one of the food drawings.
+    picture = textNode('rank-avatar icon-art', '');
+    picture.setAttribute('aria-hidden', 'true');
+    paintIcon(picture, group.icon);
+  }
+  const foods = textNode('rank-foods', '');
+  foods.append(foodBox('donuts', group.donuts), foodBox('latkes', group.latkes));
+  return rankRow(index, group.mine, picture, group.name, foods, group.donuts + group.latkes);
+}
+
 function participantAvatar(member, context = '') {
   const avatar = document.createElement('span');
   avatar.className = context ? `rank-avatar icon-art ${context}` : 'rank-avatar icon-art';
@@ -246,22 +280,11 @@ function render() {
   displayedRows = rowState;
   const focusedFood = [...myFoodButtons.values()].find((button) => document.activeElement === button);
   els.board.replaceChildren(...rows.map((item, index) => {
-    const row = textNode('rank-row', '', 'li');
     const own = item.id === me.id;
-    row.classList.toggle('leader', index === 0);
-    row.classList.toggle('mine', own);
-    const name = textNode('rank-name', item.name, 'bdi');
-    name.title = item.name;
     const foods = textNode('rank-foods', '');
     const food = own ? myFoodButton : foodBox;
     foods.append(food('donuts', item.donuts), food('latkes', item.latkes));
-    const total = textNode('rank-total', String(item.total), 'strong');
-    total.setAttribute('aria-label', `סך הכול ${item.total}`);
-    const person = document.createElement('div');
-    person.className = 'rank-person';
-    person.append(participantAvatar(item), name);
-    row.append(textNode('rank-number', String(index + 1)), person, foods, total);
-    return row;
+    return rankRow(index, own, participantAvatar(item), item.name, foods, item.total);
   }));
   if (focusedFood?.isConnected) focusedFood.focus();
 }
@@ -354,6 +377,9 @@ async function joinGroup(id, name) {
 
 const dialogs = createDialogs({
   participantAvatar,
+  groupRow,
+  // Runs in the queue, so counts tapped just before opening are already saved.
+  loadGroups: () => serialized(() => api.groups(token)),
   getState: () => snapshot,
   createProfileAndGroup: (name, icon, group) => serialized(async () => {
     token = ownToken;
@@ -479,7 +505,7 @@ function changeCount(food, delta) {
 }
 
 // Without a loaded profile both header buttons retry loading.
-for (const [id, open] of [['profile', 'profile'], ['new-group', 'createGroup']]) {
+for (const [id, open] of [['profile', 'menu'], ['new-group', 'createGroup']]) {
   els[id].addEventListener('click', () => {
     if (id === 'new-group') track('new_group_click');
     if (snapshot.me) dialogs[open]();

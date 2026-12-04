@@ -79,8 +79,8 @@ function statusLine() {
 const errorMessages = new Map([
   ['group_not_found', 'הקבוצה לא נמצאה.'],
   ['removed_from_group', 'מנהל הקבוצה הסיר אותך מהקבוצה.'],
-  ['invalid_name', 'יש להזין שם באורך של עד 64 תווים.'],
-  ['name_taken', 'השם הזה תפוס, בחר שם אחר'],
+  ['invalid_name', 'יש להזין כינוי באורך של עד 64 תווים.'],
+  ['name_taken', 'הכינוי הזה תפוס, בחר כינוי אחר'],
   ['NETWORK', 'לא הצלחנו להתחבר. אפשר לנסות שוב.']
 ]);
 
@@ -143,11 +143,14 @@ function iconPicker(selected) {
   return { node: picker, set, get value() { return value; } };
 }
 
-function nameValue(input) {
+function nameValue(input, missing = 'יש להזין כינוי.') {
   const value = input.value.trim();
-  if (!value) throw { publicMessage: 'יש להזין שם.' };
+  if (!value) throw { publicMessage: missing };
   return value;
 }
+
+export const instagramUrl =
+  'https://www.instagram.com/kama.sufganiyot?avpt=MTBlaTNrcDg2bmQ0MQ%3D%3D&utm_source=qr';
 
 export const inviteMessage = (name, url) =>
   `תיכנסו לתחרות סופגניות של ה״${name}״. *יש מנצחים אבל משני הצדדים*\n${url}`;
@@ -389,7 +392,7 @@ export function createDialogs(handlers) {
     const groupId = crypto.randomUUID();
     form.append(field('שם הקבוצה', input));
     formAction(form, 'המשך', statusLine(), async () => {
-      const groupName = nameValue(input);
+      const groupName = nameValue(input, 'יש להזין שם.');
       track('group_name_submit', { group: groupId });
       pickName({ newGroup: { id: groupId, name: groupName } });
     });
@@ -399,7 +402,7 @@ export function createDialogs(handlers) {
   // Joining through a link, or naming yourself in a group you are creating.
   function pickName({ group, newGroup: created, warning, current }) {
     const members = group?.members ?? [];
-    const body = showScreen(group ? 'onboarding' : 'create', 'בחר שם', {
+    const body = showScreen(group ? 'onboarding' : 'create', 'בחר כינוי', {
       back: created ? () => newGroup(created.name) : undefined
     });
     const target = group?.id ?? created?.id;
@@ -409,8 +412,8 @@ export function createDialogs(handlers) {
     if (groupName) body.append(element('p', 'flow-group', `קבוצת ${groupName}`));
     const form = element('form');
     const input = nameField();
-    input.setAttribute('aria-label', 'בחר שם');
-    input.placeholder = members.length ? 'שם קיים או שם חדש' : 'השם שלי';
+    input.setAttribute('aria-label', 'בחר כינוי');
+    input.placeholder = members.length ? 'כינוי קיים או כינוי חדש' : 'הכינוי שלי';
     const list = element('div', 'name-options');
     list.hidden = true;
     const hint = element('p', 'name-hint');
@@ -453,7 +456,7 @@ export function createDialogs(handlers) {
         picker.set(ownIcon.value);
         matched = false;
       }
-      hint.textContent = match ? `השם כבר בקבוצה. הכניסה תהיה בתור ${match.name}.` : '';
+      hint.textContent = match ? `הכינוי כבר בקבוצה. הכניסה תהיה בתור ${match.name}.` : '';
       const submit = form.querySelector('.dialog-button.primary');
       if (submit) submit.textContent = created ? 'יצירת קבוצה' : match ? `כניסה בתור ${match.name}` : 'הצטרפות לקבוצה';
     }
@@ -493,7 +496,7 @@ export function createDialogs(handlers) {
     const picker = iconPicker(iconOf(me));
     const box = element('span', 'name-box');
     box.append(avatar, input);
-    const identity = field('השם שלי', box);
+    const identity = field('הכינוי שלי', box);
     const list = element('div', 'name-options');
     list.hidden = true;
     const hint = element('p', 'name-hint');
@@ -560,6 +563,71 @@ export function createDialogs(handlers) {
     body.append(nameForm);
   }
 
+  const side = element('dialog', 'side-menu');
+  side.dir = 'rtl';
+  side.setAttribute('aria-label', 'תפריט');
+  document.body.append(side);
+  // A tap on the dimmed page, outside the panel, closes the menu.
+  side.addEventListener('click', (event) => {
+    if (event.target === side) side.close();
+  });
+
+  // The menu behind the header profile button.
+  function menu() {
+    const exit = button('×', () => side.close(), 'dialog-close');
+    exit.setAttribute('aria-label', 'סגירה');
+    const choose = (text, open) => button(text, () => {
+      side.close();
+      open();
+    }, 'menu-item');
+    const contact = element('a', 'dialog-button menu-item', 'צור קשר');
+    contact.href = instagramUrl;
+    contact.target = '_blank';
+    contact.rel = 'noopener noreferrer';
+    contact.addEventListener('click', () => side.close());
+    const panel = element('nav', 'side-panel');
+    panel.append(exit, choose('הפרופיל שלי', profile), contact, choose('תמונת מצב - כל הקבוצות', competition));
+    side.replaceChildren(panel);
+    side.showModal();
+  }
+
+  // A screen of its own, laid out like the ranking of a group.
+  function competition() {
+    screenFocus = document.activeElement;
+    const heading = element('h1', '', 'תמונת מצב - כל הקבוצות');
+    heading.id = 'flow-title';
+    heading.tabIndex = -1;
+    const header = element('header', 'competition-header');
+    header.append(button('חזרה', close, 'flow-back'), heading);
+    const body = element('div', 'competition-body');
+    const status = statusLine();
+    const list = element('ol', 'group-board');
+    list.setAttribute('aria-label', 'דירוג קבוצות');
+    const retry = button('ניסיון נוסף', () => void load());
+    retry.hidden = true;
+    body.append(status, retry, list);
+    screen.replaceChildren(header, body);
+    screen.dataset.view = 'competition';
+    screen.hidden = false;
+    game.hidden = true;
+    heading.focus();
+    async function load() {
+      retry.hidden = true;
+      delete status.dataset.tone;
+      status.textContent = 'טוען...';
+      try {
+        const groups = await handlers.loadGroups();
+        list.replaceChildren(...groups.map(handlers.groupRow));
+        status.textContent = groups.length ? '' : 'עדיין אין קבוצות.';
+      } catch {
+        status.dataset.tone = 'error';
+        status.textContent = 'לא הצלחנו לטעון את הקבוצות.';
+        retry.hidden = false;
+      }
+    }
+    void load();
+  }
+
   let syncCounts = () => {};
 
   // Plus and minus for one food of my own count. Every tap is saved right away.
@@ -607,7 +675,7 @@ export function createDialogs(handlers) {
     const groupId = crypto.randomUUID();
     form.append(field('שם הקבוצה', input));
     formAction(form, 'יצירת קבוצה', status, async () => {
-      await handlers.createGroup(nameValue(input), groupId);
+      await handlers.createGroup(nameValue(input, 'יש להזין שם.'), groupId);
       if (body.isConnected) {
         close();
         document.getElementById('share-group').focus();
@@ -616,5 +684,5 @@ export function createDialogs(handlers) {
     body.append(form);
   }
 
-  return { close, countStepper, createGroup, onboarding, profile, syncCounts: () => syncCounts() };
+  return { close, countStepper, createGroup, menu, onboarding, profile, syncCounts: () => syncCounts() };
 }

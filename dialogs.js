@@ -37,8 +37,15 @@ function button(text, action, variant = '') {
 function privacyNotice() {
   const node = element('details', 'privacy-note');
   node.append(element('summary', '', 'פרטיות'));
+  const contact = element('p', '', 'לפניות: הודעה באינסטגרם ');
+  const link = element('a', '', '@kama.sufganiyot');
+  link.href = 'https://www.instagram.com/kama.sufganiyot';
+  link.target = '_blank';
+  link.rel = 'noopener noreferrer';
+  link.dir = 'ltr';
+  contact.append(link);
+  node.append(contact);
   for (const text of [
-    'מפעילת האתר: [שם מלא]. לפניות: הודעה באינסטגרם \u2066@kama.sufganiyot\u2069',
     'הכינוי, האייקון, שם הקבוצה והספירה נשמרים כדי להפעיל את המשחק. נאספים גם נתוני שימוש (מזהה בדפדפן, סוג מכשיר, מקור ההגעה ופעולות באתר) כדי למדוד ולשפר אותו.',
     'אין חובה חוקית למסור פרטים, אבל בלי כינוי אי אפשר להשתתף.',
     'חברי הקבוצה ומי שמחזיק בקישור ההזמנה יכולים לראות פרטים. לצורך הפעלת האתר מעבדים מידע גם ספקים טכניים: \u2066Supabase, GitHub, Cloudflare, Google\u2069',

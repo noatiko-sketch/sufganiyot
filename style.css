@@ -1234,6 +1234,10 @@ button.food-button.is-pressed:not(:disabled) {
   text-decoration: underline;
 }
 
+.privacy-note a {
+  color: var(--ink);
+}
+
 .privacy-note p {
   margin-block: 6px 0;
   text-align: start;

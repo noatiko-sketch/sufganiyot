@@ -271,7 +271,7 @@ async function createGroup(session, name) {
 }
 
 const inviteText = (name, url) =>
-  `תצטרפו לתחרות סופגניות בקבוצת ״${name}״. יש מנצחים. אבל שניים- ראש הרשימה והאחרון ברשימה\n${url}`;
+  `תיכנסו לתחרות סופגניות של ה״${name}״. *יש מנצחים אבל משני הצדדים*\n${url}`;
 const copiedLink = (text) => text.split('\n').at(-1);
 
 function joinPath(session, groupId, name) {
@@ -518,6 +518,7 @@ try {
   profileForm.querySelector('input').value = named.renamedOwner;
   profileForm.submit();
   await ready(() => ownRow(owner, named.renamedOwner), 'own name did not change from the profile');
+  await ready(() => owner.document.querySelector('.toast')?.textContent === 'נשמר.', 'save toast did not appear');
 
   await api.updateGroup(owner.token(), first, named.renamedFirst, imageUrl);
   owner = await reopen(origin);

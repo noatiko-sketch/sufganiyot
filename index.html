@@ -16,14 +16,14 @@
   <meta name="twitter:card" content="summary_large_image">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Rubik:wght@900&display=swap">
-  <link rel="stylesheet" href="./style.css?v=13">
+  <link rel="stylesheet" href="./style.css?v=14">
   <script type="module">
     if (location.origin === 'https://noatiko-sketch.github.io') {
       document.querySelector('.shell').hidden = true;
       const { continueOnNewDomain } = await import('./profile-transfer.js?v=9');
       await continueOnNewDomain();
     } else {
-      await import('./main.js?v=13');
+      await import('./main.js?v=14');
     }
   </script>
 </head>
@@ -46,10 +46,7 @@
     <input id="header-invite-link" class="dialog-link" type="url" dir="ltr" aria-label="קישור להזמנה לקבוצה" readonly hidden>
     <p id="header-invite-status" class="dialog-status" role="status"></p>
     <main>
-      <section class="ranking" aria-labelledby="heading">
-        <div class="ranking-header">
-          <h2 id="heading">טבלת דירוג</h2>
-        </div>
+      <section class="ranking" aria-label="טבלת דירוג">
         <p id="notice" role="status" hidden></p>
         <div id="empty" class="empty-state" hidden>
           <p id="empty-text"></p>

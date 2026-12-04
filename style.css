@@ -453,20 +453,6 @@ h1, h2, h3 {
   padding-inline: 1px;
 }
 
-.ranking-header {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-}
-
-.ranking-header h2 {
-  font-size: 1.65rem;
-  font-weight: 900;
-  line-height: 1.08;
-  letter-spacing: -.045em;
-}
-
 #board {
   display: grid;
   gap: 8px;
@@ -990,10 +976,6 @@ button.food-button.is-pressed:not(:disabled) {
   .shell {
     gap: 20px;
     padding-inline: 24px;
-  }
-
-  .ranking-header h2 {
-    font-size: 1.9rem;
   }
 
   .ranking {

@@ -126,7 +126,7 @@ function nameValue(input) {
 }
 
 export const inviteMessage = (name, url) =>
-  `תצטרפו לתחרות סופגניות בקבוצת ״${name}״. יש מנצחים. אבל שניים- ראש הרשימה והאחרון ברשימה\n${url}`;
+  `תיכנסו לתחרות סופגניות של ה״${name}״. *יש מנצחים אבל משני הצדדים*\n${url}`;
 
 // Holds the full invitation for manual copying when the clipboard is unavailable.
 export function inviteField() {
@@ -168,7 +168,7 @@ function placeAboveCounter(node) {
   if (bar?.height) node.style.setProperty('--toast-bottom', `${Math.max(0, globalThis.innerHeight - bar.top) + 10}px`);
 }
 
-function showToast(text) {
+function showToast(text, duration = 1000) {
   const node = toastNode();
   clearTimeout(toastTimer);
   togglePopover(node, false);
@@ -178,7 +178,7 @@ function showToast(text) {
   toastTimer = setTimeout(() => {
     togglePopover(node, false);
     node.textContent = '';
-  }, 1000);
+  }, duration);
 }
 
 async function copyInvite(message, field, status, isCurrent) {
@@ -457,7 +457,7 @@ export function createDialogs(handlers) {
     const nameStatus = statusLine();
     formAction(nameForm, 'שמירה', nameStatus, async () => {
       await handlers.saveProfile(nameValue(input), picker.value);
-      nameStatus.textContent = 'נשמר.';
+      showToast('נשמר.', 2000);
     });
     body.append(nameForm);
   }

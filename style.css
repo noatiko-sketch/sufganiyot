@@ -825,7 +825,7 @@ h1, h2, h3 {
   z-index: 3;
   inset-block-end: 0;
   display: grid;
-  grid-template-columns: minmax(0, 1fr) minmax(0, 1.25fr) minmax(0, 1fr);
+  grid-template-columns: minmax(0, 1fr) max-content minmax(0, 1fr);
   align-items: stretch;
   gap: 8px;
   margin-inline: -14px;
@@ -908,17 +908,20 @@ h1, h2, h3 {
 
 .personal-title {
   margin: 0;
-  font-size: .9375rem;
-  font-weight: 800;
-  line-height: 1.2;
+  white-space: nowrap;
+  font-family: Rubik, "Noto Sans Hebrew", "Arial Hebrew", Arial, sans-serif;
+  font-size: clamp(1.5rem, 7.5vw, 2rem);
+  font-weight: 900;
+  line-height: 1.25;
   text-align: center;
 }
 
 .personal-counts {
+  min-inline-size: 100%;
   flex-wrap: wrap;
   justify-content: center;
   gap: 4px 12px;
-  inline-size: 100%;
+  inline-size: 0;
   font-size: 1.875rem;
   font-weight: 900;
   line-height: 1.15;

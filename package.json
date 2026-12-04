@@ -1,0 +1,13 @@
+{
+  "name": "sufganiyot",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=22.16.0"
+  },
+  "scripts": {
+    "start": "node dev/server.mjs",
+    "test": "node --experimental-vm-modules hanukkah-qa/run-demo.mjs && node hanukkah-qa/unique-names.mjs"
+  }
+}

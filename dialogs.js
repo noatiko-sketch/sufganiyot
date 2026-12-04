@@ -58,6 +58,7 @@ const errorMessages = new Map([
   ['removed_from_group', 'מנהל הקבוצה הסיר אותך מהקבוצה.'],
   ['invalid_image', 'לא הצלחנו לשמור את התמונה שבחרת.'],
   ['invalid_name', 'יש להזין שם באורך של עד 64 תווים.'],
+  ['name_taken', 'השם הזה תפוס, בחר שם אחר'],
   ['NETWORK', 'לא הצלחנו להתחבר. אפשר לנסות שוב.']
 ]);
 
@@ -65,9 +66,11 @@ async function runAction(control, status, action) {
   if (control.disabled) return;
   control.disabled = true;
   status.textContent = '';
+  delete status.dataset.tone;
   try {
     await action();
   } catch (error) {
+    status.dataset.tone = 'error';
     status.textContent = error?.publicMessage || errorMessages.get(error?.code) || 'הפעולה לא הושלמה. אפשר לנסות שוב.';
   } finally {
     control.disabled = false;
@@ -155,6 +158,7 @@ function countValue(input) {
 }
 
 export async function copyInvite(input, status, isCurrent) {
+  delete status.dataset.tone;
   try {
     await navigator.clipboard.writeText(input.value);
     if (isCurrent()) status.textContent = 'הקישור הועתק.';
@@ -172,6 +176,7 @@ export async function copyInvite(input, status, isCurrent) {
     } catch {
       // Clipboard access varies with browser permissions and preview contexts.
     }
+    status.dataset.tone = 'info';
     status.textContent = 'אפשר להעתיק את הקישור מהשדה.';
   }
 }
@@ -211,7 +216,23 @@ export function createDialogs(handlers) {
     heading.tabIndex = -1;
     const body = element('div', 'flow-body');
     content.append(art, heading, body);
-    screen.replaceChildren(content);
+    if (view === 'onboarding') {
+      const rain = element('div', 'donut-rain');
+      rain.setAttribute('aria-hidden', 'true');
+      for (let index = 0; index < 36; index++) {
+        const donut = handlers.participantAvatar(String(index), 'falling-donut');
+        const column = index % 9;
+        const layer = Math.floor(index / 9);
+        donut.style.setProperty('--fall-x', `${column * 11.5 - 2 + (layer % 2) * 5}%`);
+        donut.style.setProperty('--pile-y', `${layer * 42 - 20}px`);
+        donut.style.setProperty('--fall-delay', `${index * 0.085}s`);
+        donut.style.setProperty('--fall-turn', `${(index * 53) % 100 - 50}deg`);
+        rain.append(donut);
+      }
+      screen.replaceChildren(rain, content);
+    } else {
+      screen.replaceChildren(content);
+    }
     screen.dataset.view = view;
     screen.hidden = false;
     game.hidden = true;
@@ -220,6 +241,7 @@ export function createDialogs(handlers) {
   }
 
   function show(title, { back, drawer = false } = {}) {
+    if (!screen.hidden) close();
     if (!dialog.open) initialFocus = document.activeElement;
     dialog.classList.toggle('settings-drawer', drawer);
     const header = element('header', 'dialog-header');
@@ -254,7 +276,10 @@ export function createDialogs(handlers) {
       await handlers.createProfile(nameValue(input), group?.id);
       if (body.isConnected) close();
     });
-    if (warning) status.textContent = warning;
+    if (warning) {
+      status.dataset.tone = 'error';
+      status.textContent = warning;
+    }
     body.append(form);
   }
 
@@ -373,7 +398,7 @@ export function createDialogs(handlers) {
   }
 
   function manageGroup({ group, members }) {
-    const body = show('ניהול הקבוצה', { back: managedSettings });
+    const body = showScreen('manage', 'ניהול הקבוצה', { back: managedSettings });
     const form = element('form');
     const input = nameField(group.name);
     const imageInput = element('input');
@@ -408,7 +433,7 @@ export function createDialogs(handlers) {
     inviteInput.setAttribute('aria-label', 'קישור להזמנה');
     const copy = button('העתקת קישור', () => {
       void runAction(copy, inviteStatus, () =>
-        copyInvite(inviteInput, inviteStatus, () => body.isConnected && dialog.open)
+        copyInvite(inviteInput, inviteStatus, () => body.isConnected)
       );
     });
     invite.append(inviteInput, copy, inviteStatus);
@@ -429,7 +454,7 @@ export function createDialogs(handlers) {
           void runAction(remove, memberStatus, async () => {
             await handlers.removeMember(group.id, member.id);
             row.remove();
-            if (body.isConnected && dialog.open) rosterTitle.focus();
+            if (body.isConnected) rosterTitle.focus();
             memberStatus.textContent = 'המשתתף הוסר מהקבוצה.';
           });
         }, 'danger');

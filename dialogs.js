@@ -33,7 +33,7 @@ function button(text, action, variant = '') {
   return node;
 }
 
-// Privacy notice shown under the name field when a visitor joins a group.
+// Privacy notice shown at the bottom of the screen where a visitor joins a group.
 function privacyNotice() {
   const node = element('details', 'privacy-note');
   node.append(element('summary', '', 'פרטיות'));
@@ -463,7 +463,6 @@ export function createDialogs(handlers) {
     picker.node.addEventListener('click', () => track('icon_pick', { group: target, flow }), { once: true });
     input.addEventListener('focus', update);
     form.append(input, list, hint);
-    if (group) form.append(privacyNotice());
     form.append(picker.node);
     formAction(form, created ? 'יצירת קבוצה' : 'הצטרפות לקבוצה', status, async () => {
       const name = nameValue(input);
@@ -478,6 +477,7 @@ export function createDialogs(handlers) {
         if (created) document.getElementById('share-group').focus();
       }
     });
+    if (group) form.append(privacyNotice());
     warn(status, warning);
     body.append(form);
   }

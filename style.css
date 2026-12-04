@@ -1225,13 +1225,19 @@ button.food-button.is-pressed:not(:disabled) {
 .privacy-note {
   font-size: .8125rem;
   line-height: 1.5;
-  text-align: center;
+  text-align: start;
 }
 
 .privacy-note summary {
+  inline-size: fit-content;
   min-block-size: 32px;
+  list-style: none;
   cursor: pointer;
   text-decoration: underline;
+}
+
+.privacy-note summary::-webkit-details-marker {
+  display: none;
 }
 
 .privacy-note a {

@@ -33,6 +33,20 @@ function button(text, action, variant = '') {
   return node;
 }
 
+// Privacy notice shown on the screens where a visitor creates or joins a group.
+function privacyNotice() {
+  const node = element('details', 'privacy-note');
+  node.append(element('summary', '', 'פרטיות'));
+  for (const text of [
+    'מפעילת האתר: [שם מלא]. לפניות: הודעה באינסטגרם \u2066@kama.sufganiyot\u2069',
+    'הכינוי, האייקון, שם הקבוצה והספירה נשמרים כדי להפעיל את המשחק. נאספים גם נתוני שימוש (מזהה בדפדפן, סוג מכשיר, מקור ההגעה ופעולות באתר) כדי למדוד ולשפר אותו.',
+    'אין חובה חוקית למסור פרטים, אבל בלי כינוי אי אפשר להשתתף.',
+    'חברי הקבוצה ומי שמחזיק בקישור ההזמנה יכולים לראות פרטים. לצורך הפעלת האתר מעבדים מידע גם ספקים טכניים: \u2066Supabase, GitHub, Cloudflare, Google\u2069',
+    'אפשר לבקש לעיין במידע עליך ולתקן אותו.'
+  ]) node.append(element('p', '', text));
+  return node;
+}
+
 function field(label, input) {
   const wrapper = element('label', 'dialog-field');
   wrapper.append(element('span', '', label), input);
@@ -308,7 +322,7 @@ export function createDialogs(handlers) {
     heading.id = 'flow-title';
     heading.tabIndex = -1;
     const body = element('div', 'flow-body');
-    content.append(art, heading, body);
+    content.append(art, heading, body, privacyNotice());
     const rain = element('div', 'donut-rain');
     rain.setAttribute('aria-hidden', 'true');
     screen.replaceChildren(rain, content);

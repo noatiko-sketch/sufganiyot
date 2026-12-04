@@ -1219,6 +1219,23 @@ button.food-button.is-pressed:not(:disabled) {
   overflow-wrap: anywhere;
 }
 
+.privacy-note {
+  font-size: .8125rem;
+  line-height: 1.5;
+  text-align: center;
+}
+
+.privacy-note summary {
+  min-block-size: 32px;
+  cursor: pointer;
+  text-decoration: underline;
+}
+
+.privacy-note p {
+  margin-block: 6px 0;
+  text-align: start;
+}
+
 .flow-body form {
   display: grid;
   gap: 14px;

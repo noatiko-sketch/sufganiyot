@@ -835,10 +835,7 @@ grant execute on function
     public.game_increment(uuid, text, uuid),
     public.game_create_group(uuid, text, uuid),
     public.game_invite_info(text),
-    public.game_join_group(uuid, text),
-    public.game_update_group(uuid, uuid, text, text),
-    public.game_delete_group(uuid, uuid),
-    public.game_remove_member(uuid, uuid, uuid)
+    public.game_join_group(uuid, text)
 to anon, authenticated;
 
 grant execute on function
@@ -855,12 +852,10 @@ grant execute on function
     donut_game_private.game_increment(uuid, text, uuid),
     donut_game_private.game_create_group(uuid, text, uuid),
     donut_game_private.game_invite_info(text),
-    donut_game_private.game_join_group(uuid, text),
-    donut_game_private.game_update_group(uuid, uuid, text, text),
-    donut_game_private.game_delete_group(uuid, uuid),
-    donut_game_private.game_remove_member(uuid, uuid, uuid)
+    donut_game_private.game_join_group(uuid, text)
 to anon, authenticated;
 
+-- The group admin functions have no screen in the site, so visitors get no execute grant on them.
 notify pgrst, 'reload schema';
 commit;
 

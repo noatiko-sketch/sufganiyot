@@ -60,12 +60,6 @@ function countField(name, value) {
   return input;
 }
 
-function section(title) {
-  const node = element('section', 'dialog-section');
-  node.append(element('h3', '', title));
-  return node;
-}
-
 function statusLine() {
   const line = element('p', 'dialog-status');
   line.setAttribute('role', 'status');
@@ -74,9 +68,7 @@ function statusLine() {
 
 const errorMessages = new Map([
   ['group_not_found', 'הקבוצה לא נמצאה.'],
-  ['group_owner_required', 'רק מנהל הקבוצה יכול לבצע את הפעולה.'],
   ['removed_from_group', 'מנהל הקבוצה הסיר אותך מהקבוצה.'],
-  ['invalid_image', 'לא הצלחנו לשמור את התמונה שבחרת.'],
   ['invalid_name', 'יש להזין שם באורך של עד 64 תווים.'],
   ['name_taken', 'השם הזה תפוס, בחר שם אחר'],
   ['NETWORK', 'לא הצלחנו להתחבר. אפשר לנסות שוב.']
@@ -113,41 +105,6 @@ function formAction(form, label, status, action, back) {
         if (back) back.disabled = false;
       }
     });
-  });
-}
-
-function imageData(file) {
-  return new Promise((resolve, reject) => {
-    const image = new Image();
-    const url = URL.createObjectURL(file);
-    image.onerror = () => {
-      URL.revokeObjectURL(url);
-      reject({ publicMessage: 'לא הצלחנו לפתוח את התמונה שבחרת.' });
-    };
-    image.onload = () => {
-      URL.revokeObjectURL(url);
-      const width = image.naturalWidth;
-      const height = image.naturalHeight;
-      if (!width || !height) {
-        reject({ publicMessage: 'לא הצלחנו לפתוח את התמונה שבחרת.' });
-        return;
-      }
-      try {
-        const output = document.createElement('canvas');
-        const scale = Math.min(1, 320 / Math.max(width, height));
-        output.width = Math.max(1, Math.round(width * scale));
-        output.height = Math.max(1, Math.round(height * scale));
-        const drawing = output.getContext('2d');
-        drawing.fillStyle = '#fff';
-        drawing.fillRect(0, 0, output.width, output.height);
-        drawing.drawImage(image, 0, 0, output.width, output.height);
-        const webp = output.toDataURL('image/webp', 0.8);
-        resolve(webp.startsWith('data:image/webp') ? webp : output.toDataURL('image/jpeg', 0.8));
-      } catch {
-        reject({ publicMessage: 'לא הצלחנו לעבד את התמונה שבחרת.' });
-      }
-    };
-    image.src = url;
   });
 }
 
@@ -201,20 +158,74 @@ function countValue(input) {
   return value;
 }
 
-export async function copyInvite(input, status, isCurrent) {
-  delete status.dataset.tone;
+export const inviteMessage = (name, url) =>
+  `תצטרפו לתחרות סופגניות בקבוצת ״${name}״. יש מנצחים. אבל שניים- ראש הרשימה והאחרון ברשימה\n${url}`;
+
+// Holds the full invitation for manual copying when the clipboard is unavailable.
+export function inviteField() {
+  const field = element('textarea', 'dialog-link dialog-message');
+  field.dir = 'rtl';
+  field.rows = 5;
+  field.readOnly = true;
+  field.hidden = true;
+  field.setAttribute('aria-label', 'הזמנה לקבוצה');
+  return field;
+}
+
+let toast;
+let toastTimer;
+
+function toastNode() {
+  if (!toast) {
+    toast = element('div', 'toast');
+    toast.setAttribute('role', 'status');
+    // A popover joins the top layer, so the toast also covers an open dialog.
+    toast.setAttribute('popover', 'manual');
+    document.body.append(toast);
+  }
+  return toast;
+}
+
+// Older browsers have no Popover API; there the toast is a plain fixed element.
+function togglePopover(node, open) {
   try {
-    await navigator.clipboard.writeText(input.value);
-    if (isCurrent()) status.textContent = 'הקישור הועתק.';
+    if (node.matches(':popover-open') === open) return;
+    if (open) node.showPopover();
+    else node.hidePopover();
+  } catch {}
+}
+
+function showToast(text) {
+  const node = toastNode();
+  clearTimeout(toastTimer);
+  togglePopover(node, false);
+  node.textContent = text;
+  togglePopover(node, true);
+  toastTimer = setTimeout(() => {
+    togglePopover(node, false);
+    node.textContent = '';
+  }, 1000);
+}
+
+export async function copyInvite(message, field, status, isCurrent) {
+  const copied = () => showToast('הקישור הועתק.');
+  delete status.dataset.tone;
+  status.textContent = '';
+  try {
+    await navigator.clipboard.writeText(message);
+    if (!isCurrent()) return;
+    field.hidden = true;
+    copied();
   } catch {
     if (!isCurrent()) return;
-    input.hidden = false;
+    field.value = message;
+    field.hidden = false;
     try {
-      input.focus();
-      input.select();
-      input.setSelectionRange(0, input.value.length);
+      field.focus();
+      field.select();
+      field.setSelectionRange(0, field.value.length);
       if (document.execCommand?.('copy')) {
-        status.textContent = 'הקישור הועתק.';
+        copied();
         return;
       }
     } catch {
@@ -274,6 +285,7 @@ export function createDialogs(handlers) {
   dialog.dir = 'rtl';
   dialog.setAttribute('aria-labelledby', 'app-dialog-title');
   document.body.append(dialog);
+  toastNode();
   let initialFocus;
   let screenFocus;
 
@@ -302,17 +314,13 @@ export function createDialogs(handlers) {
     heading.tabIndex = -1;
     const body = element('div', 'flow-body');
     content.append(art, heading, body);
-    const rain = view === 'manage' ? null : element('div', 'donut-rain');
-    if (rain) {
-      rain.setAttribute('aria-hidden', 'true');
-      screen.replaceChildren(rain, content);
-    } else {
-      screen.replaceChildren(content);
-    }
+    const rain = element('div', 'donut-rain');
+    rain.setAttribute('aria-hidden', 'true');
+    screen.replaceChildren(rain, content);
     screen.dataset.view = view;
     screen.hidden = false;
     game.hidden = true;
-    if (rain) fillDonutRain(screen, rain);
+    fillDonutRain(screen, rain);
     heading.focus();
     return body;
   }
@@ -455,8 +463,7 @@ export function createDialogs(handlers) {
     navigation.setAttribute('aria-label', 'הגדרות');
     navigation.append(
       button('הפרופיל שלי', profileSettings, 'dialog-group'),
-      button('הקבוצות שלי', groupSettings, 'dialog-group'),
-      button('ניהול קבוצות', managedSettings, 'dialog-group')
+      button('הקבוצות שלי', groupSettings, 'dialog-group')
     );
     body.append(navigation);
   }
@@ -486,6 +493,7 @@ export function createDialogs(handlers) {
     const body = show('הקבוצות שלי', { back: settings });
     const groupStatus = statusLine();
     let choosing = false;
+    body.append(button('יצירת קבוצה חדשה', () => createGroup(groupSettings), 'primary'));
     for (const group of state.groups) {
       const control = groupButton(group, () => {
         if (choosing) return;
@@ -504,22 +512,6 @@ export function createDialogs(handlers) {
     }
     if (!state.groups.length) body.append(element('p', '', 'עדיין לא הצטרפת לקבוצה.'));
     body.append(groupStatus);
-  }
-
-  function managedSettings() {
-    const { groups } = handlers.getState();
-    const body = show('ניהול קבוצות', { back: settings });
-    const managedStatus = statusLine();
-    for (const group of groups.filter((item) => item.owner)) {
-      const control = groupButton(group, () => {
-        void runAction(control, managedStatus, async () => {
-          const data = await handlers.getGroup(group.id);
-          if (body.isConnected && dialog.open) manageGroup(data);
-        });
-      });
-      body.append(control);
-    }
-    body.append(button('יצירת קבוצה חדשה', () => createGroup(managedSettings), 'primary'), managedStatus);
   }
 
   function editCounts(me) {
@@ -564,161 +556,6 @@ export function createDialogs(handlers) {
       }
     }, screen.querySelector('.flow-back'));
     body.append(form);
-  }
-
-  function manageGroup({ group, members }) {
-    const body = showScreen('manage', 'ניהול הקבוצה', { back: managedSettings });
-    const form = element('form');
-    const input = nameField(group.name);
-    const imageInput = element('input');
-    imageInput.type = 'file';
-    imageInput.accept = 'image/*';
-    const imageField = field('תמונת הקבוצה', imageInput);
-    const preview = element('img', 'dialog-group-image');
-    preview.alt = 'תמונת הקבוצה';
-    const imagePreview = element('div', 'group-image-preview');
-    const status = statusLine();
-    let image = group.image;
-    let selection;
-
-    function showImage(source) {
-      imagePreview.hidden = !source;
-      if (source) preview.src = source;
-      else preview.removeAttribute('src');
-    }
-
-    const clearImage = button('×', () => {
-      selection = undefined;
-      image = null;
-      imageInput.value = '';
-      showImage(null);
-      status.textContent = '';
-      imageInput.focus();
-    }, 'group-image-clear');
-    clearImage.setAttribute('aria-label', 'הסרת תמונת הקבוצה');
-    imagePreview.append(preview, clearImage);
-    showImage(image);
-
-    imageInput.addEventListener('change', () => {
-      const file = imageInput.files[0];
-      if (!file) return;
-      status.textContent = '';
-      const next = { file, data: imageData(file) };
-      selection = next;
-      void next.data.then((source) => {
-        if (selection === next) showImage(source);
-      }, (error) => {
-        if (selection !== next) return;
-        selection = undefined;
-        imageInput.value = '';
-        showImage(image);
-        status.dataset.tone = 'error';
-        status.textContent = error.publicMessage;
-      });
-    });
-
-    form.append(field('שם הקבוצה', input), imageField, imagePreview);
-    formAction(form, 'שמירת פרטי הקבוצה', status, async () => {
-      imageInput.disabled = true;
-      clearImage.disabled = true;
-      try {
-        const file = imageInput.files[0];
-        const updatedImage = file
-          ? await (selection?.file === file ? selection.data : imageData(file))
-          : image;
-        await handlers.updateGroup(group.id, { name: nameValue(input), image: updatedImage });
-        selection = undefined;
-        image = updatedImage;
-        showImage(image);
-        imageInput.value = '';
-        status.textContent = 'פרטי הקבוצה נשמרו.';
-      } finally {
-        imageInput.disabled = false;
-        clearImage.disabled = false;
-      }
-    }, screen.querySelector('.flow-back'));
-    body.append(form);
-
-    const invite = section('קישור הזמנה');
-    const inviteStatus = statusLine();
-    const inviteInput = element('input', 'dialog-link');
-    inviteInput.dir = 'ltr';
-    inviteInput.readOnly = true;
-    inviteInput.value = handlers.inviteUrl(group.id);
-    inviteInput.setAttribute('aria-label', 'קישור להזמנה');
-    const copy = button('העתקת קישור', () => {
-      void runAction(copy, inviteStatus, () =>
-        copyInvite(inviteInput, inviteStatus, () => body.isConnected)
-      );
-    });
-    invite.append(inviteInput, copy, inviteStatus);
-    body.append(invite);
-
-    const roster = section('משתתפים');
-    const rosterTitle = roster.querySelector('h3');
-    rosterTitle.tabIndex = -1;
-    const memberStatus = statusLine();
-    const meId = handlers.getState().me.id;
-    for (const member of members) {
-      const row = element('div', 'dialog-row');
-      const person = element('div', 'rank-person');
-      person.append(handlers.participantAvatar(member, 'dialog-avatar'), element('bdi', '', member.name));
-      row.append(person);
-      if (member.id !== meId) {
-        const remove = button('הוצאה מהקבוצה', () => {
-          void runAction(remove, memberStatus, async () => {
-            await handlers.removeMember(group.id, member.id);
-            row.remove();
-            if (body.isConnected) rosterTitle.focus();
-            memberStatus.textContent = 'המשתתף הוסר מהקבוצה.';
-          });
-        }, 'danger');
-        remove.setAttribute('aria-label', `הוצאה מהקבוצה: ${member.name}`);
-        row.append(remove);
-      }
-      roster.append(row);
-    }
-    roster.append(memberStatus);
-    body.append(roster);
-
-    const deletion = element('section', 'dialog-section group-deletion');
-    const confirmation = element('div', 'group-delete-confirmation');
-    confirmation.hidden = true;
-    const deleteStatus = statusLine();
-    const back = screen.querySelector('.flow-back');
-    const removeGroup = button('מחיקת קבוצה', () => {
-      removeGroup.hidden = true;
-      confirmation.hidden = false;
-      cancel.focus();
-    }, 'danger');
-    const cancel = button('ביטול', () => {
-      confirmation.hidden = true;
-      removeGroup.hidden = false;
-      deleteStatus.textContent = '';
-      removeGroup.focus();
-    });
-    const confirm = button('כן, למחוק את הקבוצה', () => {
-      void runAction(confirm, deleteStatus, async () => {
-        cancel.disabled = true;
-        back.disabled = true;
-        try {
-          await handlers.deleteGroup(group.id);
-          if (body.isConnected) close();
-        } finally {
-          cancel.disabled = false;
-          back.disabled = false;
-        }
-      });
-    }, 'danger');
-    const deleteActions = element('div', 'dialog-actions');
-    deleteActions.append(cancel, confirm);
-    confirmation.append(
-      element('p', '', 'הקבוצה וקישור ההזמנה שלה יימחקו. הספירה האישית של המשתתפים תישמר.'),
-      deleteActions,
-      deleteStatus
-    );
-    deletion.append(removeGroup, confirmation);
-    body.append(deletion);
   }
 
   return { close, createGroup, editCounts, onboarding, settings };

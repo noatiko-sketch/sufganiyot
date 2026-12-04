@@ -1,16 +1,19 @@
 import { restorePreviewProfile } from "./profile-transfer.js";
 import { createApi } from './api.js?v=8';
 import { service } from './config.js';
-import { copyInvite, createDialogs, iconOf, paintIcon } from './dialogs.js?v=11';
+import { copyInvite, createDialogs, iconOf, inviteField, inviteMessage, paintIcon } from './dialogs.js?v=12';
 
 await restorePreviewProfile();
 const api = createApi(service);
 const els = Object.fromEntries([
   'settings', 'copy-group-link', 'header-invite-link', 'header-invite-status',
-  'group-label', 'participant-count', 'notice', 'empty', 'empty-text',
+  'group-label', 'notice', 'empty', 'empty-text',
   'empty-action', 'board', 'add-donut', 'add-latke', 'my-donuts', 'my-latkes',
   'my-latke-art', 'add-latke-art'
 ].map((id) => [id, document.getElementById(id)]));
+
+const headerInvite = inviteField();
+els['header-invite-link'].after(headerInvite);
 
 const playerKey = 'hanukkah.player';
 const groupKey = 'hanukkah.group';
@@ -73,6 +76,34 @@ function showLatke(image, count) {
   image.style.setProperty('--latke-row', `${Math.floor(index / 4) * 50}%`);
 }
 
+const effectTimers = new WeakMap();
+let countsLoaded = false;
+
+// Restarts a short CSS effect, also when the previous one is still running.
+function flash(node, className, duration) {
+  clearTimeout(effectTimers.get(node));
+  node.classList.toggle(className, false);
+  void node.offsetWidth;
+  node.classList.toggle(className, true);
+  effectTimers.set(node, setTimeout(() => node.classList.toggle(className, false), duration));
+}
+
+function showCount(node, count) {
+  const changed = node.textContent !== String(count);
+  if (!changed) return;
+  node.textContent = count;
+  if (countsLoaded) flash(node, 'bump', 500);
+}
+
+function tapFeedback(button) {
+  flash(button, 'is-tapped', 360);
+  const plus = textNode('plus-one', '+1');
+  plus.dir = 'ltr';
+  plus.setAttribute('aria-hidden', 'true');
+  button.append(plus);
+  setTimeout(() => plus.remove(), 700);
+}
+
 function foodTag(food, count) {
   const donut = food === 'donuts';
   const tag = document.createElement('span');
@@ -112,7 +143,7 @@ function render() {
   const inviteControl = els['copy-group-link'];
   if (displayedGroupId !== groupId || !group?.owner) {
     headerInviteAttempt++;
-    els['header-invite-link'].hidden = true;
+    headerInvite.hidden = true;
     els['header-invite-status'].textContent = '';
   }
   displayedGroupId = groupId;
@@ -133,11 +164,10 @@ function render() {
   }
   if (group) els['group-label'].append(textNode('', group.name));
   els['group-label'].hidden = !group;
-  els['participant-count'].hidden = !group;
-  els['participant-count'].textContent = rows.length === 1 ? 'משתתף אחד' : `${rows.length} משתתפים`;
-  els['my-donuts'].textContent = (me?.donuts ?? 0) + pending.donuts;
+  showCount(els['my-donuts'], (me?.donuts ?? 0) + pending.donuts);
   const myLatkes = (me?.latkes ?? 0) + pending.latkes;
-  els['my-latkes'].textContent = myLatkes;
+  showCount(els['my-latkes'], myLatkes);
+  countsLoaded ||= Boolean(me);
   showLatke(els['my-latke-art'], myLatkes);
   showLatke(els['add-latke-art'], myLatkes % 12 + 1);
   els['add-donut'].disabled = !me;
@@ -242,17 +272,9 @@ async function joinGroup(id) {
   notice();
 }
 
-async function groupDetails(id) {
-  const data = await api.state(token, id);
-  const group = data.groups.find((item) => item.id === id);
-  if (!group) throw Object.assign(new Error('group_not_found'), { code: 'group_not_found' });
-  return { group, members: data.board };
-}
-
 const dialogs = createDialogs({
   participantAvatar,
   getState: () => ({ ...snapshot, activeGroupId }),
-  inviteUrl,
   createProfileAndGroup: (name, icon, group) => serialized(async () => {
     await api.register(token, name);
     localStorage.setItem(playerKey, token);
@@ -315,23 +337,10 @@ const dialogs = createDialogs({
     }
     notice();
   }),
-  getGroup: (id) => serialized(() => groupDetails(id)),
   createGroup: (name, groupId) => serialized(async () => {
     const id = await api.createGroup(token, name, groupId);
     await refresh(id);
     notice();
-  }),
-  updateGroup: (id, { name, image }) => serialized(async () => {
-    await api.updateGroup(token, id, name, image);
-    await refresh();
-  }),
-  deleteGroup: (id) => serialized(async () => {
-    await api.deleteGroup(token, id);
-    await refresh();
-  }),
-  removeMember: (id, member) => serialized(async () => {
-    await api.removeMember(token, id, member);
-    await refresh();
   })
 });
 
@@ -370,15 +379,23 @@ els['copy-group-link'].addEventListener('click', async () => {
   const group = snapshot.groups.find((item) => item.id === activeGroupId);
   if (!group?.owner) return;
   const attempt = ++headerInviteAttempt;
-  const input = els['header-invite-link'];
-  const status = els['header-invite-status'];
-  input.value = inviteUrl(group.id);
-  status.textContent = '';
-  await copyInvite(input, status, () => attempt === headerInviteAttempt);
+  const message = inviteMessage(group.name, inviteUrl(group.id));
+  await copyInvite(message, headerInvite, els['header-invite-status'], () => attempt === headerInviteAttempt);
 });
 els['empty-action'].addEventListener('click', () => dialogs.createGroup());
-els['add-donut'].addEventListener('click', () => increment('donuts'));
-els['add-latke'].addEventListener('click', () => increment('latkes'));
+for (const [id, food] of [['add-donut', 'donuts'], ['add-latke', 'latkes']]) {
+  const button = els[id];
+  // A class instead of :active, which iOS Safari does not reliably show on touch.
+  button.addEventListener('pointerdown', () => button.classList.toggle('is-pressed', true));
+  for (const type of ['pointerup', 'pointercancel', 'pointerleave']) {
+    button.addEventListener(type, () => button.classList.toggle('is-pressed', false));
+  }
+  button.addEventListener('click', () => {
+    if (!snapshot.me) return;
+    tapFeedback(button);
+    increment(food);
+  });
+}
 
 async function start() {
   if (!readStoredId(playerKey)) {

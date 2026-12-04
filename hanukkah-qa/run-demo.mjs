@@ -129,23 +129,10 @@ const controlIds = [...html.matchAll(/<([a-z]+)[^>]*?\bid="([^"]+)"[^>]*>/g)].ma
 const assetPath = new URL('main.js', app).href;
 const imageUrl = 'data:image/webp;base64,' +
   (await readFile(new URL('assets/sufganiyah.webp', app))).toString('base64');
-class BrowserImage {
-  naturalWidth = 100;
-  naturalHeight = 100;
-  set src(_) { queueMicrotask(() => this.onload()); }
-}
-
 function browser(url, store = new Map(), clipboardFailure = false, transformResponse = async (_, response) => response) {
   const controls = new Map();
   const document = {
-    createElement: (name) => {
-      const node = new Node(name, document);
-      if (name === 'canvas') {
-        node.getContext = () => ({ fillRect() {}, drawImage() {} });
-        node.toDataURL = () => imageUrl;
-      }
-      return node;
-    },
+    createElement: (name) => new Node(name, document),
     createTextNode: (text) => { const node = new Node('#text', document); node.text = String(text); return node; },
     getElementById: (id) => controls.get(id) ?? null,
     addEventListener() {},
@@ -183,7 +170,7 @@ function browser(url, store = new Map(), clipboardFailure = false, transformResp
   });
   const session = { document, controls, topbar, store, location, clipboard: null, requests: [] };
   const globals = createContext({
-    URL, URLSearchParams, AbortSignal, Image: BrowserImage, crypto: globalThis.crypto, console, document, location,
+    URL, URLSearchParams, AbortSignal, crypto: globalThis.crypto, console, document, location,
     history: { replaceState: (_, __, url) => { location.href = new URL(url, location.href).href; } },
     localStorage: {
       getItem: key => store.get(key) ?? null,
@@ -197,6 +184,7 @@ function browser(url, store = new Map(), clipboardFailure = false, transformResp
     },
     setInterval: callback => { session.poll = callback; return 1; },
     clearInterval() {},
+    setTimeout, clearTimeout,
     navigator: { clipboard: { writeText: async (content) => {
       if (typeof clipboardFailure === 'function') await clipboardFailure(content);
       else if (clipboardFailure) throw new Error('Clipboard permission unavailable');
@@ -268,7 +256,7 @@ function openSettings(session, next) {
 }
 
 async function createGroup(session, name) {
-  openSettings(session, 'ניהול קבוצות');
+  openSettings(session, 'הקבוצות שלי');
   const button = await ready(() => session.button('יצירת קבוצה חדשה'), 'create group action missing');
   button.click();
   const dialog = session.flow();
@@ -282,10 +270,16 @@ async function createGroup(session, name) {
   return group.id;
 }
 
-function joinPath(session, groupId) {
-  assert.match(session.clipboard, /^http:\/\/127\.0\.0\.1:\d+\/\?group=/);
-  assert.equal(new URL(session.clipboard).searchParams.get('group'), groupId);
-  return session.clipboard;
+const inviteText = (name, url) =>
+  `תצטרפו לתחרות סופגניות בקבוצת ״${name}״. יש מנצחים. אבל שניים- ראש הרשימה והאחרון ברשימה\n${url}`;
+const copiedLink = (text) => text.split('\n').at(-1);
+
+function joinPath(session, groupId, name) {
+  const link = copiedLink(session.clipboard);
+  assert.match(link, /^http:\/\/127\.0\.0\.1:\d+\/\?group=/);
+  assert.equal(new URL(link).searchParams.get('group'), groupId);
+  assert.equal(session.clipboard, inviteText(name, link));
+  return link;
 }
 
 function nameControl(session, name) {
@@ -313,19 +307,28 @@ try {
   walkthrough.escape();
   assert.equal(walkthrough.open, false);
   assert.equal(owner.document.activeElement, owner.controls.get('settings'));
-  walkthrough = openSettings(owner, 'ניהול קבוצות');
-  el(walkthrough, 'BUTTON', 'יצירת קבוצה חדשה').click();
+  walkthrough = openSettings(owner);
+  assert.deepEqual(walkthrough.querySelector('nav').children.map(node => node.textContent), ['הפרופיל שלי', 'הקבוצות שלי']);
+  el(walkthrough, 'BUTTON', 'הקבוצות שלי').click();
+  const createAction = walkthrough.querySelector('.dialog-body').children[0];
+  assert.equal(createAction.textContent, 'יצירת קבוצה חדשה', 'create action must be at the top of my groups');
+  createAction.click();
   assert.equal(owner.flow().hidden, false);
   el(owner.flow(), 'BUTTON', 'חזרה').click();
   assert.equal(owner.flow().hidden, true);
-  assert.equal(walkthrough.querySelector('h2').textContent, 'ניהול קבוצות');
+  assert.equal(walkthrough.querySelector('h2').textContent, 'הקבוצות שלי');
   el(walkthrough, 'BUTTON', '×').click();
   assert.equal(walkthrough.open, false);
   const first = await createGroup(owner, named.first);
   demo.groups.push({name:named.first, id:first});
   owner.visibleCopy().click();
   await ready(() => owner.clipboard, 'copy did not write the URL');
-  const firstLink = joinPath(owner, first);
+  const firstLink = joinPath(owner, first, named.first);
+  const toast = owner.document.querySelector('.toast');
+  assert.equal(toast.getAttribute('role'), 'status');
+  await ready(() => toast.textContent === 'הקישור הועתק.', 'copy toast did not appear');
+  assert.equal(owner.controls.get('header-invite-status').textContent, '');
+  await ready(() => toast.textContent === '', 'copy toast did not disappear');
   owner.controls.get('add-donut').click();
   owner.controls.get('add-latke').click();
   await ready(async () => {
@@ -370,8 +373,8 @@ try {
   const second = await createGroup(owner, named.second);
   demo.groups.push({name:named.second, id:second});
   owner.visibleCopy().click();
-  await ready(() => new URL(owner.clipboard).searchParams.get('group') === second, 'copy retained the old group');
-  const secondLink = joinPath(owner, second);
+  await ready(() => new URL(copiedLink(owner.clipboard)).searchParams.get('group') === second, 'copy retained the old group');
+  const secondLink = joinPath(owner, second, named.second);
   const fromNewSecond = browser(secondLink, newPlayer.store);
   await fromNewSecond.load();
   await ready(() => fromNewSecond.group() === named.second, 'existing member did not auto-join second group');
@@ -427,8 +430,8 @@ try {
   await ownerRefresh.load();
   await ready(() => ownerRefresh.group() === named.first, 'owner repeat invite did not select original group');
   ownerRefresh.visibleCopy().click();
-  await ready(() => walk(ownerRefresh.document.body).some(node => node.value === firstLink && !node.hidden),
-    'clipboard rejection did not provide manual link');
+  await ready(() => walk(ownerRefresh.document.body).some(node => node.value === inviteText(named.first, firstLink) && !node.hidden),
+    'clipboard rejection did not provide the manual message');
 
   const settingsDialog = openSettings(owner, 'הקבוצות שלי');
   assert.equal(el(settingsDialog, 'BUTTON', named.second).getAttribute('aria-current'), 'true');
@@ -441,22 +444,14 @@ try {
   settingsForm.submit();
   await ready(() => nameControl(owner, named.renamedOwner), 'own name did not change from settings');
 
-  el(settingsDialog, 'BUTTON', 'חזרה').click();
-  el(settingsDialog, 'BUTTON', 'ניהול קבוצות').click();
-  el(settingsDialog, 'BUTTON', named.first).click();
-  await ready(() => owner.flow().querySelector('h1')?.textContent === 'ניהול הקבוצה', 'group management did not open');
-  assert.equal(settingsDialog.open, false);
-  el(owner.flow(), 'BUTTON', 'חזרה').click();
-  assert.equal(settingsDialog.querySelector('h2').textContent, 'ניהול קבוצות');
-  el(settingsDialog, 'BUTTON', named.first).click();
-  await ready(() => !owner.flow().hidden && owner.flow().querySelector('h1')?.textContent === 'ניהול הקבוצה', 'group management did not reopen from list');
-  const managementScreen = owner.flow();
-  const managerForm = managementScreen.querySelector('form');
-  const managerInputs = managerForm.querySelectorAll('input');
-  managerInputs[0].value = named.renamedFirst;
-  managerInputs[1].files = [new Blob(['test image'], { type: 'image/webp' })];
-  managerForm.submit();
-  await ready(() => owner.group() === named.renamedFirst, 'group title did not update from management');
+  const reselect = async (session, name) => {
+    const dialog = openSettings(session, 'הקבוצות שלי');
+    el(dialog, 'BUTTON', name).click();
+    await ready(() => !dialog.open, 'group reselection did not close settings');
+  };
+  await api.updateGroup(owner.token(), first, named.renamedFirst, imageUrl);
+  await reselect(owner, named.first);
+  await ready(() => owner.group() === named.renamedFirst, 'group title did not update');
   const ownerState = await api.state(owner.token(), first);
   assert.equal(ownerState.groups.find(group => group.id === first).image, imageUrl);
   assert.equal(ownerState.me.name, named.renamedOwner);
@@ -465,22 +460,17 @@ try {
   await owner.poll();
   assert.equal(owner.controls.get('group-label').querySelector('img').src, imageUrl,
     'lightweight poll lost the cached group image');
-  assert.ok(walk(managementScreen).some(node => node.value === firstLink), 'group rename changed invitation URL');
+  owner.clipboard = null;
+  owner.visibleCopy().click();
+  await ready(() => owner.clipboard, 'copy after rename did not write the invitation');
+  assert.equal(owner.clipboard, inviteText(named.renamedFirst, firstLink), 'group rename changed the invitation');
 
-  const photo = managementScreen.querySelector('.group-image-preview');
-  assert.equal(photo.hidden, false);
-  photo.querySelector('button').click();
-  assert.equal(photo.hidden, true);
-  managerInputs[1].files = [];
-  managerForm.submit();
+  await api.updateGroup(owner.token(), first, named.renamedFirst, null);
+  await reselect(owner, named.renamedFirst);
   await ready(() => !owner.controls.get('group-label').querySelector('img'), 'photo removal did not update the group heading');
   assert.equal((await api.state(owner.token(), first)).groups.find(group => group.id === first).image, null);
 
-  const removal = walk(managementScreen).find(item => item.tagName === 'BUTTON' &&
-    item.getAttribute('aria-label') === 'הוצאה מהקבוצה: ' + named.multi);
-  assert.ok(removal, 'remove member action missing');
-  removal.click();
-  await ready(() => !removal.isConnected, 'member was not removed through management');
+  await api.removeMember(owner.token(), first, demo.users[2].id);
   demo.users[0].previousName = named.owner;
   demo.users[0].name = named.renamedOwner;
   demo.groups[0].previousName = named.first;
@@ -516,8 +506,8 @@ try {
   await ready(() => delayedOwner.group() === named.second, 'delay setup did not switch group');
   rejectDelayedClipboard(new Error('Clipboard permission unavailable'));
   await new Promise(resolve => setImmediate(resolve));
-  const fallback = delayedOwner.controls.get('header-invite-link');
-  assert.ok(fallback.hidden || new URL(fallback.value).searchParams.get('group') === second, 'delayed clipboard rejection displayed previous group link after switch');
+  const fallback = delayedOwner.document.querySelector('.dialog-message');
+  assert.ok(fallback.hidden || new URL(copiedLink(fallback.value)).searchParams.get('group') === second, 'delayed clipboard rejection displayed previous group link after switch');
 
   const retryOwner = browser(secondLink, owner.store, false, (() => {
     let interrupted = false;
@@ -532,7 +522,7 @@ try {
   })());
   await retryOwner.load();
   await ready(() => retryOwner.group() === named.second, 'retry setup did not load');
-  openSettings(retryOwner, 'ניהול קבוצות');
+  openSettings(retryOwner, 'הקבוצות שלי');
   retryOwner.button('יצירת קבוצה חדשה').click();
   const retryForm = retryOwner.flow().querySelector('form');
   const retryName = 'דמו QA ניסיון יצירה חוזר';
@@ -550,22 +540,9 @@ try {
   const memberBefore = (await api.state(newPlayer.token())).me;
   await api.joinGroup(newPlayer.token(), deletedGroup);
   await assert.rejects(api.deleteGroup(newPlayer.token(), deletedGroup), { code: 'group_owner_required' });
-  const deletionPicker = openSettings(retryOwner, 'ניהול קבוצות');
-  el(deletionPicker, 'BUTTON', retryName).click();
-  await ready(() => !retryOwner.flow().hidden && retryOwner.flow().dataset.view === 'manage', 'delete screen did not open');
-  const deletion = retryOwner.flow().querySelector('.group-deletion');
-  assert.equal(deletion.parentElement.children.at(-1), deletion, 'delete section must be at the bottom');
-  const startDelete = el(deletion, 'BUTTON', 'מחיקת קבוצה');
-  const confirmation = deletion.querySelector('.group-delete-confirmation');
-  assert.equal(confirmation.hidden, true);
-  startDelete.click();
-  assert.equal(confirmation.hidden, false);
-  el(confirmation, 'BUTTON', 'ביטול').click();
-  assert.equal(confirmation.hidden, true);
-  assert.equal((await api.inviteInfo(deletedGroup)).name, retryName);
-  startDelete.click();
-  el(confirmation, 'BUTTON', 'כן, למחוק את הקבוצה').click();
-  await ready(() => retryOwner.flow().hidden && retryOwner.group() !== retryName, 'deleted active group did not close');
+  await api.deleteGroup(retryOwner.token(), deletedGroup);
+  await retryOwner.poll();
+  await ready(() => retryOwner.group() !== retryName, 'deleted active group did not close');
   await assert.rejects(api.inviteInfo(deletedGroup), { code: 'group_not_found' });
   await assert.rejects(api.joinGroup(newPlayer.token(), deletedGroup), { code: 'group_not_found' });
   await api.deleteGroup(owner.token(), deletedGroup);
@@ -587,8 +564,8 @@ try {
     user.activeGroups = state.groups.map(group => ({id:group.id,name:group.name,owner:group.owner}));
     user.counts = {donuts:state.me.donuts,latkes:state.me.latkes};
   }
-  demo.verified.push('יצירה, הרשאות ניהול והעתקת קישור','הצטרפות חדשה ואוטומטית ופתיחה חוזרת','גישה, הסרה וקישור לא תקין','מעבר בקבוצות, שינוי שם ותמונה, עריכת ספירה אישית ודירוג','העתקה בזמן מעבר בין קבוצות','ניסיון חוזר לאחר אובדן תגובת יצירה','שמירה לאחר הפעלה מחדש');
-  console.log('PASS browser-flow simulation on actual local HTTP/SQLite: group creation → ranking, owner copy and fallback, automatic returning-user join, first-time name entry, repeat/invalid/removed invites, editing own counts in both groups, idempotent increment, partial count edit preserves concurrent increments, lightweight polling, drawer navigation/close, settings name/switch, manage group name/photo/remove, photo clearing, owner-only group deletion and cancellation, restart persistence.');
+  demo.verified.push('יצירה, הרשאות ניהול והעתקת קישור','הצטרפות חדשה ואוטומטית ופתיחה חוזרת','גישה, הסרה וקישור לא תקין','מעבר בקבוצות, תצוגת שם ותמונה מעודכנים, עריכת ספירה אישית ודירוג','העתקה בזמן מעבר בין קבוצות','ניסיון חוזר לאחר אובדן תגובת יצירה','שמירה לאחר הפעלה מחדש');
+  console.log('PASS browser-flow simulation on actual local HTTP/SQLite: group creation → ranking, owner copy and fallback, automatic returning-user join, first-time name entry, repeat/invalid/removed invites, editing own counts in both groups, idempotent increment, partial count edit preserves concurrent increments, lightweight polling, drawer navigation/close, settings name/switch, group creation from my groups, API group name/photo/member removal reflected in the UI, owner-only group deletion, restart persistence.');
 } finally {
   if (server.listening) await new Promise(resolve => server.close(resolve));
   await writeFile(manifestPath, JSON.stringify(demo,null,2) + '\n');

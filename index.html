@@ -16,14 +16,14 @@
   <meta name="twitter:card" content="summary_large_image">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Rubik:wght@900&display=swap">
-  <link rel="stylesheet" href="./style.css?v=17">
+  <link rel="stylesheet" href="./style.css?v=18">
   <script type="module">
     if (location.origin === 'https://noatiko-sketch.github.io') {
       document.querySelector('.shell').hidden = true;
       const { continueOnNewDomain } = await import('./profile-transfer.js?v=9');
       await continueOnNewDomain();
     } else {
-      await import('./main.js?v=17');
+      await import('./main.js?v=18');
     }
   </script>
 </head>
@@ -61,6 +61,7 @@
         <span>+ סופגנייה</span>
       </button>
       <div class="personal-counter">
+        <p class="personal-title">כמה אכלתי</p>
         <div class="personal-counts" role="status" aria-atomic="true">
           <span><img src="./assets/sufganiyah.webp?v=2" alt="סופגניות:"><b id="my-donuts">0</b></span>
           <span><i class="latke-mark latke-art" id="my-latke-art" role="img" aria-label="לביבות:"></i><b id="my-latkes">0</b></span>

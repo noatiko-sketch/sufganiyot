@@ -904,16 +904,20 @@ h1, h2, h3 {
   align-content: center;
   gap: 3px;
   min-inline-size: 0;
-  padding: 4px 2px;
-  border: var(--border);
-  border-radius: var(--control-radius);
-  background: var(--paper);
+}
+
+.personal-title {
+  margin: 0;
+  font-size: .9375rem;
+  font-weight: 800;
+  line-height: 1.2;
+  text-align: center;
 }
 
 .personal-counts {
-  flex-direction: column;
+  flex-wrap: wrap;
   justify-content: center;
-  gap: 2px;
+  gap: 4px 12px;
   inline-size: 100%;
   font-size: 1.875rem;
   font-weight: 900;
@@ -922,7 +926,7 @@ h1, h2, h3 {
 
 .personal-counts span {
   justify-content: center;
-  gap: 6px;
+  gap: 4px;
   max-inline-size: 100%;
 }
 
@@ -1020,10 +1024,6 @@ button.food-button.is-pressed:not(:disabled) {
   .rank-avatar {
     inline-size: 44px;
     block-size: 44px;
-  }
-
-  .personal-counts span {
-    gap: 5px;
   }
 
   .counterbar {

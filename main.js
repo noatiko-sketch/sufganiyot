@@ -1,7 +1,7 @@
 import { restorePreviewProfile } from "./profile-transfer.js";
 import { createApi } from './api.js?v=9';
 import { service } from './config.js';
-import { createDialogs, iconOf, inviteField, inviteMessage, paintIcon, shareInvite } from './dialogs.js?v=14';
+import { createDialogs, iconOf, inviteField, inviteMessage, paintIcon, shareInvite } from './dialogs.js?v=15';
 
 await restorePreviewProfile();
 const api = createApi(service);
@@ -181,8 +181,18 @@ function participantAvatar(member, context = '') {
   return avatar;
 }
 
+const profileArt = document.createElement('span');
+profileArt.className = 'profile-art icon-art';
+profileArt.setAttribute('aria-hidden', 'true');
+profileArt.hidden = true;
+els.profile.append(profileArt);
+
 function render() {
   const { me, groups, board } = snapshot;
+  // The header button shows the picture I chose; the drawing stays until a profile loads.
+  if (me) paintIcon(profileArt, iconOf(me));
+  profileArt.hidden = !me;
+  els.profile.classList.toggle('has-picture', Boolean(me));
   const group = groups.find((item) => item.id === activeGroupId);
   const groupId = group?.id ?? null;
   if (displayedGroupId !== groupId || !group) {
@@ -387,6 +397,16 @@ const dialogs = createDialogs({
     else await api.rename(token, name);
     await api.setIcon(token, icon);
     await refresh();
+  }),
+  switchProfile: (member, icon) => serialized(async () => {
+    // The same mechanism as entering a group as an existing name: this group gets its own key.
+    const group = activeGroupId;
+    const next = crypto.randomUUID();
+    await api.claim(next, group, member.id);
+    saveClaim(group, next);
+    if (icon !== iconOf(member)) await api.setIcon(next, icon);
+    await refresh(group);
+    notice();
   }),
   countOf,
   foodTag,

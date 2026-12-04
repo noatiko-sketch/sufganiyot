@@ -443,21 +443,78 @@ export function createDialogs(handlers) {
   }
 
   function profile() {
-    const { me } = handlers.getState();
+    const { me, board } = handlers.getState();
+    const others = board.filter((member) => member.id !== me.id);
     const body = show('הפרופיל שלי');
     const nameForm = element('form');
     const input = nameField(me.name);
-    input.autocomplete = 'nickname';
     const avatar = handlers.participantAvatar(me, 'dialog-avatar');
     const picker = iconPicker(iconOf(me));
+    const box = element('span', 'name-box');
+    box.append(avatar, input);
+    const identity = field('השם שלי', box);
+    const list = element('div', 'name-options');
+    list.hidden = true;
+    const hint = element('p', 'name-hint');
+    hint.setAttribute('role', 'status');
+    let match = null;
+    // My own picture choice, kept while another participant's picture is on show.
+    let ownIcon = picker.value;
+
+    const options = others.map((member) => {
+      const option = element('button', 'name-option');
+      option.type = 'button';
+      option.append(handlers.participantAvatar(member, 'dialog-avatar'), element('bdi', '', member.name));
+      option.addEventListener('click', () => {
+        input.value = member.name;
+        update();
+        list.hidden = true;
+      });
+      list.append(option);
+      return { member, option };
+    });
+
+    function update() {
+      const typed = nameKey(input.value);
+      const found = others.find((member) => nameKey(member.name) === typed) ?? null;
+      if (found !== match) {
+        if (!match) ownIcon = picker.value;
+        picker.set(found ? iconOf(found) : ownIcon);
+        paintIcon(avatar, picker.value);
+        match = found;
+      }
+      // The untouched own name offers everyone in the group.
+      const all = typed === nameKey(me.name);
+      let visible = 0;
+      for (const { member, option } of options) {
+        option.hidden = !all && !nameKey(member.name).includes(typed);
+        if (!option.hidden) visible++;
+      }
+      list.hidden = visible === 0;
+      hint.textContent = match ? `השמירה תעביר אותך לפרופיל של ${match.name}.` : '';
+      const submit = nameForm.querySelector('.dialog-button.primary');
+      if (submit) submit.textContent = match ? `מעבר לפרופיל של ${match.name}` : 'שמירה';
+    }
+
+    input.addEventListener('focus', () => {
+      input.select();
+      update();
+    });
+    input.addEventListener('input', update);
     picker.node.addEventListener('click', () => paintIcon(avatar, picker.value));
-    const identity = element('div', 'dialog-profile');
-    identity.append(avatar, field('השם שלי', input));
-    nameForm.append(identity, picker.node);
+    nameForm.append(identity, list, hint, picker.node);
     const nameStatus = statusLine();
     formAction(nameForm, 'שמירה', nameStatus, async () => {
-      await handlers.saveProfile(nameValue(input), picker.value);
-      showToast('נשמר.', 2000);
+      const name = nameValue(input);
+      if (match) {
+        const target = match;
+        await handlers.switchProfile(target, picker.value);
+        if (body.isConnected) close();
+        showToast(`עברת לפרופיל של ${target.name}.`, 2000);
+      } else {
+        await handlers.saveProfile(name, picker.value);
+        showToast('נשמר.', 2000);
+      }
     });
     body.append(nameForm);
   }

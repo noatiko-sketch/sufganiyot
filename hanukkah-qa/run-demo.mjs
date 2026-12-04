@@ -459,6 +459,15 @@ try {
     'lightweight poll lost the cached group image');
   assert.ok(walk(managementScreen).some(node => node.value === firstLink), 'group rename changed invitation URL');
 
+  const photo = managementScreen.querySelector('.group-image-preview');
+  assert.equal(photo.hidden, false);
+  photo.querySelector('button').click();
+  assert.equal(photo.hidden, true);
+  managerInputs[1].files = [];
+  managerForm.submit();
+  await ready(() => !owner.controls.get('group-label').querySelector('img'), 'photo removal did not update the group heading');
+  assert.equal((await api.state(owner.token(), first)).groups.find(group => group.id === first).image, null);
+
   const removal = walk(managementScreen).find(item => item.tagName === 'BUTTON' &&
     item.getAttribute('aria-label') === 'הוצאה מהקבוצה: ' + named.multi);
   assert.ok(removal, 'remove member action missing');
@@ -528,6 +537,33 @@ try {
   for (const group of retryGroups) demo.groups.push({name:group.name,id:group.id});
   assert.equal(retryGroups.length,1,'retry created duplicate groups');
 
+  const deletedGroup = retryGroups[0].id;
+  const ownerBefore = (await api.state(owner.token())).me;
+  const memberBefore = (await api.state(newPlayer.token())).me;
+  await api.joinGroup(newPlayer.token(), deletedGroup);
+  await assert.rejects(api.deleteGroup(newPlayer.token(), deletedGroup), { code: 'group_owner_required' });
+  const deletionPicker = openSettings(retryOwner, 'ניהול קבוצות');
+  el(deletionPicker, 'BUTTON', retryName).click();
+  await ready(() => !retryOwner.flow().hidden && retryOwner.flow().dataset.view === 'manage', 'delete screen did not open');
+  const deletion = retryOwner.flow().querySelector('.group-deletion');
+  assert.equal(deletion.parentElement.children.at(-1), deletion, 'delete section must be at the bottom');
+  const startDelete = el(deletion, 'BUTTON', 'מחיקת קבוצה');
+  const confirmation = deletion.querySelector('.group-delete-confirmation');
+  assert.equal(confirmation.hidden, true);
+  startDelete.click();
+  assert.equal(confirmation.hidden, false);
+  el(confirmation, 'BUTTON', 'ביטול').click();
+  assert.equal(confirmation.hidden, true);
+  assert.equal((await api.inviteInfo(deletedGroup)).name, retryName);
+  startDelete.click();
+  el(confirmation, 'BUTTON', 'כן, למחוק את הקבוצה').click();
+  await ready(() => retryOwner.flow().hidden && retryOwner.group() !== retryName, 'deleted active group did not close');
+  await assert.rejects(api.inviteInfo(deletedGroup), { code: 'group_not_found' });
+  await assert.rejects(api.joinGroup(newPlayer.token(), deletedGroup), { code: 'group_not_found' });
+  await api.deleteGroup(owner.token(), deletedGroup);
+  assert.deepEqual((await api.state(owner.token())).me, ownerBefore);
+  assert.deepEqual((await api.state(newPlayer.token())).me, memberBefore);
+
   await new Promise(resolve => server.close(resolve));
   server = createServer({ dbPath });
   const nextOrigin = await listen();
@@ -544,7 +580,7 @@ try {
     user.counts = {donuts:state.me.donuts,latkes:state.me.latkes};
   }
   demo.verified.push('יצירה, הרשאות ניהול והעתקת קישור','הצטרפות חדשה ואוטומטית ופתיחה חוזרת','גישה, הסרה וקישור לא תקין','מעבר בקבוצות, שינוי שם ותמונה, עריכת ספירה אישית ודירוג','העתקה בזמן מעבר בין קבוצות','ניסיון חוזר לאחר אובדן תגובת יצירה','שמירה לאחר הפעלה מחדש');
-  console.log('PASS browser-flow simulation on actual local HTTP/SQLite: group creation → ranking, owner copy and fallback, automatic returning-user join, first-time name entry, repeat/invalid/removed invites, editing own counts in both groups, idempotent increment, partial count edit preserves concurrent increments, lightweight polling, drawer navigation/close, settings name/switch, manage group name/photo/remove, restart persistence.');
+  console.log('PASS browser-flow simulation on actual local HTTP/SQLite: group creation → ranking, owner copy and fallback, automatic returning-user join, first-time name entry, repeat/invalid/removed invites, editing own counts in both groups, idempotent increment, partial count edit preserves concurrent increments, lightweight polling, drawer navigation/close, settings name/switch, manage group name/photo/remove, photo clearing, owner-only group deletion and cancellation, restart persistence.');
 } finally {
   if (server.listening) await new Promise(resolve => server.close(resolve));
   await writeFile(manifestPath, JSON.stringify(demo,null,2) + '\n');

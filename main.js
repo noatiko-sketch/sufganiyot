@@ -1,7 +1,7 @@
 import { restorePreviewProfile } from "./profile-transfer.js";
-import { createApi } from './api.js?v=5';
+import { createApi } from './api.js?v=7';
 import { service } from './config.js';
-import { copyInvite, createDialogs } from './dialogs.js?v=6';
+import { copyInvite, createDialogs } from './dialogs.js?v=7';
 
 await restorePreviewProfile();
 const api = createApi(service);
@@ -293,6 +293,10 @@ const dialogs = createDialogs({
   }),
   updateGroup: (id, { name, image }) => serialized(async () => {
     await api.updateGroup(token, id, name, image);
+    await refresh();
+  }),
+  deleteGroup: (id) => serialized(async () => {
+    await api.deleteGroup(token, id);
     await refresh();
   }),
   removeMember: (id, member) => serialized(async () => {

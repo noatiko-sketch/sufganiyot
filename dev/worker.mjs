@@ -205,6 +205,18 @@ const gameMethods = {
     return null;
   },
 
+  async game_delete_group(db, player, params) {
+    const id = identifier(params.p_group, 'group_not_found');
+    const [, deleted, remaining] = await db.batch([
+      db.prepare('DELETE FROM members WHERE group_id IN (SELECT id FROM groups WHERE id = ? AND owner_id = ?)')
+        .bind(id, player.id),
+      db.prepare('DELETE FROM groups WHERE id = ? AND owner_id = ? RETURNING id').bind(id, player.id),
+      db.prepare('SELECT id FROM groups WHERE id = ?').bind(id),
+    ]);
+    if (!deleted.results[0] && remaining.results[0]) throw new GameError('group_owner_required', 403);
+    return null;
+  },
+
   async game_remove_member(db, player, params) {
     const groupId = identifier(params.p_group, 'group_not_found');
     const memberId = identifier(params.p_member);

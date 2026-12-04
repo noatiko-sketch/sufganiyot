@@ -383,6 +383,34 @@ begin
 end;
 $$;
 
+create or replace function donut_game_private.game_delete_group(p_token uuid, p_group uuid)
+returns void
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+    v_player uuid := donut_game_private.player_id(p_token);
+    v_owner uuid;
+begin
+    select owner_id into v_owner
+    from donut_game_private.groups
+    where id = p_group
+    for update;
+
+    if not found then
+        return;
+    end if;
+
+    if v_owner <> v_player then
+        raise exception 'group_owner_required' using errcode = '42501';
+    end if;
+
+    delete from donut_game_private.members where group_id = p_group;
+    delete from donut_game_private.groups where id = p_group;
+end;
+$$;
+
 create or replace function donut_game_private.game_remove_member(
     p_token uuid, p_group uuid, p_member uuid
 )
@@ -504,6 +532,15 @@ as $$
     select donut_game_private.game_update_group(p_token, p_group, p_name, p_image);
 $$;
 
+create or replace function public.game_delete_group(p_token uuid, p_group uuid)
+returns void
+language sql
+security invoker
+set search_path = ''
+as $$
+    select donut_game_private.game_delete_group(p_token, p_group);
+$$;
+
 create or replace function public.game_remove_member(p_token uuid, p_group uuid, p_member uuid)
 returns void
 language sql
@@ -527,6 +564,7 @@ revoke all on function
     public.game_invite_info(text),
     public.game_join_group(uuid, text),
     public.game_update_group(uuid, uuid, text, text),
+    public.game_delete_group(uuid, uuid),
     public.game_remove_member(uuid, uuid, uuid)
 from public, anon, authenticated;
 
@@ -541,6 +579,7 @@ grant execute on function
     public.game_invite_info(text),
     public.game_join_group(uuid, text),
     public.game_update_group(uuid, uuid, text, text),
+    public.game_delete_group(uuid, uuid),
     public.game_remove_member(uuid, uuid, uuid)
 to anon, authenticated;
 
@@ -555,6 +594,7 @@ grant execute on function
     donut_game_private.game_invite_info(text),
     donut_game_private.game_join_group(uuid, text),
     donut_game_private.game_update_group(uuid, uuid, text, text),
+    donut_game_private.game_delete_group(uuid, uuid),
     donut_game_private.game_remove_member(uuid, uuid, uuid)
 to anon, authenticated;
 

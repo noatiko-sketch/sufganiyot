@@ -311,6 +311,35 @@ h1, h2, h3 {
   object-fit: cover;
 }
 
+.group-image-preview {
+  position: relative;
+  justify-self: start;
+  margin: 10px 0 4px;
+}
+
+.group-image-preview .dialog-group-image {
+  inline-size: 88px;
+  block-size: 88px;
+  border: var(--border);
+}
+
+.group-image-preview .group-image-clear {
+  position: absolute;
+  inset-block-start: -12px;
+  inset-inline-end: -12px;
+  display: grid;
+  place-items: center;
+  inline-size: 44px;
+  min-block-size: 44px;
+  padding: 0;
+  font-size: 1.25rem;
+}
+
+.group-delete-confirmation {
+  display: grid;
+  gap: 12px;
+}
+
 .dialog-status,
 #notice {
   padding: 9px 12px;

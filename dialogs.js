@@ -55,6 +55,7 @@ function statusLine() {
 
 const errorMessages = new Map([
   ['group_not_found', 'הקבוצה לא נמצאה.'],
+  ['group_owner_required', 'רק מנהל הקבוצה יכול לבצע את הפעולה.'],
   ['removed_from_group', 'מנהל הקבוצה הסיר אותך מהקבוצה.'],
   ['invalid_image', 'לא הצלחנו לשמור את התמונה שבחרת.'],
   ['invalid_name', 'יש להזין שם באורך של עד 64 תווים.'],
@@ -406,22 +407,68 @@ export function createDialogs(handlers) {
     imageInput.accept = 'image/*';
     const imageField = field('תמונת הקבוצה', imageInput);
     const preview = element('img', 'dialog-group-image');
-    preview.alt = '';
-    preview.hidden = !group.image;
-    if (group.image) preview.src = group.image;
-    let image = group.image;
-    form.append(field('שם הקבוצה', input), preview, imageField);
+    preview.alt = 'תמונת הקבוצה';
+    const imagePreview = element('div', 'group-image-preview');
     const status = statusLine();
-    formAction(form, 'שמירת פרטי הקבוצה', status, async () => {
-      const file = imageInput.files[0];
-      const updatedImage = file ? await imageData(file) : image;
-      await handlers.updateGroup(group.id, { name: nameValue(input), image: updatedImage });
-      image = updatedImage;
-      if (image) preview.src = image;
-      preview.hidden = !image;
+    let image = group.image;
+    let selection;
+
+    function showImage(source) {
+      imagePreview.hidden = !source;
+      if (source) preview.src = source;
+      else preview.removeAttribute('src');
+    }
+
+    const clearImage = button('×', () => {
+      selection = undefined;
+      image = null;
       imageInput.value = '';
-      status.textContent = 'פרטי הקבוצה נשמרו.';
+      showImage(null);
+      status.textContent = '';
+      imageInput.focus();
+    }, 'group-image-clear');
+    clearImage.setAttribute('aria-label', 'הסרת תמונת הקבוצה');
+    imagePreview.append(preview, clearImage);
+    showImage(image);
+
+    imageInput.addEventListener('change', () => {
+      const file = imageInput.files[0];
+      if (!file) return;
+      status.textContent = '';
+      const next = { file, data: imageData(file) };
+      selection = next;
+      void next.data.then((source) => {
+        if (selection === next) showImage(source);
+      }, (error) => {
+        if (selection !== next) return;
+        selection = undefined;
+        imageInput.value = '';
+        showImage(image);
+        status.dataset.tone = 'error';
+        status.textContent = error.publicMessage;
+      });
     });
+
+    form.append(field('שם הקבוצה', input), imageField, imagePreview);
+    formAction(form, 'שמירת פרטי הקבוצה', status, async () => {
+      imageInput.disabled = true;
+      clearImage.disabled = true;
+      try {
+        const file = imageInput.files[0];
+        const updatedImage = file
+          ? await (selection?.file === file ? selection.data : imageData(file))
+          : image;
+        await handlers.updateGroup(group.id, { name: nameValue(input), image: updatedImage });
+        selection = undefined;
+        image = updatedImage;
+        showImage(image);
+        imageInput.value = '';
+        status.textContent = 'פרטי הקבוצה נשמרו.';
+      } finally {
+        imageInput.disabled = false;
+        clearImage.disabled = false;
+      }
+    }, screen.querySelector('.flow-back'));
     body.append(form);
 
     const invite = section('קישור הזמנה');
@@ -465,6 +512,45 @@ export function createDialogs(handlers) {
     }
     roster.append(memberStatus);
     body.append(roster);
+
+    const deletion = element('section', 'dialog-section group-deletion');
+    const confirmation = element('div', 'group-delete-confirmation');
+    confirmation.hidden = true;
+    const deleteStatus = statusLine();
+    const back = screen.querySelector('.flow-back');
+    const removeGroup = button('מחיקת קבוצה', () => {
+      removeGroup.hidden = true;
+      confirmation.hidden = false;
+      cancel.focus();
+    }, 'danger');
+    const cancel = button('ביטול', () => {
+      confirmation.hidden = true;
+      removeGroup.hidden = false;
+      deleteStatus.textContent = '';
+      removeGroup.focus();
+    });
+    const confirm = button('כן, למחוק את הקבוצה', () => {
+      void runAction(confirm, deleteStatus, async () => {
+        cancel.disabled = true;
+        back.disabled = true;
+        try {
+          await handlers.deleteGroup(group.id);
+          if (body.isConnected) close();
+        } finally {
+          cancel.disabled = false;
+          back.disabled = false;
+        }
+      });
+    }, 'danger');
+    const deleteActions = element('div', 'dialog-actions');
+    deleteActions.append(cancel, confirm);
+    confirmation.append(
+      element('p', '', 'הקבוצה וקישור ההזמנה שלה יימחקו. הספירה האישית של המשתתפים תישמר.'),
+      deleteActions,
+      deleteStatus
+    );
+    deletion.append(removeGroup, confirmation);
+    body.append(deletion);
   }
 
   return { close, createGroup, editCounts, onboarding, settings };

@@ -78,6 +78,7 @@ export function createApi({ url, key, rpcBase } = {}) {
     updateGroup: (token, group, name, image) => rpc('game_update_group', {
       p_token: token, p_group: group, p_name: name, p_image: image ?? null
     }),
+    deleteGroup: (token, group) => rpc('game_delete_group', { p_token: token, p_group: group }),
     removeMember: (token, group, member) => rpc('game_remove_member', {
       p_token: token, p_group: group, p_member: member
     })

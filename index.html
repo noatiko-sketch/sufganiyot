@@ -16,14 +16,14 @@
   <meta name="twitter:card" content="summary_large_image">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
   <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Rubik:wght@900&display=swap">
-  <link rel="stylesheet" href="./style.css?v=23">
+  <link rel="stylesheet" href="./style.css?v=24">
   <script type="module">
     if (location.origin === 'https://noatiko-sketch.github.io') {
       document.querySelector('.shell').hidden = true;
       const { continueOnNewDomain } = await import('./profile-transfer.js?v=9');
       await continueOnNewDomain();
     } else {
-      await import('./main.js?v=23');
+      await import('./main.js?v=24');
     }
   </script>
 </head>
@@ -56,9 +56,9 @@
       </section>
     </main>
     <footer class="counterbar" aria-label="ספירה אישית">
-      <button type="button" class="food-button donut-button" id="add-donut" aria-label="הוספת סופגנייה" disabled>
+      <button type="button" class="food-button donut-button" id="add-donut" aria-label="עדכון סופגניות" aria-haspopup="dialog" disabled>
         <i class="icon-art add-donut-art" id="add-donut-art" aria-hidden="true"></i>
-        <span>+ סופגנייה</span>
+        <span>סופגנייה</span>
       </button>
       <div class="personal-counter">
         <p class="personal-title"><span class="group-name">כמה אכלתי</span></p>
@@ -67,9 +67,9 @@
           <span><i class="latke-mark latke-art" id="my-latke-art" role="img" aria-label="לביבות:"></i><b id="my-latkes">0</b></span>
         </div>
       </div>
-      <button type="button" class="food-button latke-button" id="add-latke" aria-label="הוספת לביבה" disabled>
+      <button type="button" class="food-button latke-button" id="add-latke" aria-label="עדכון לביבות" aria-haspopup="dialog" disabled>
         <i class="latke-mark latke-art" id="add-latke-art" aria-hidden="true"></i>
-        <span>+ לביבה</span>
+        <span>לביבה</span>
       </button>
     </footer>
   </div>

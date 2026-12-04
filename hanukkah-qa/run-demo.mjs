@@ -357,8 +357,14 @@ try {
   await ready(() => toast.textContent === 'הקישור הועתק.', 'copy toast did not appear');
   assert.equal(owner.controls.get('header-invite-status').textContent, '');
   await ready(() => toast.textContent === '', 'copy toast did not disappear');
-  owner.controls.get('add-donut').click();
-  owner.controls.get('add-latke').click();
+  // The bottom buttons open the same plus and minus popup as my row.
+  for (const [id, title] of [['add-donut', 'סופגניות'], ['add-latke', 'לביבות']]) {
+    owner.controls.get(id).click();
+    assert.equal(owner.dialog().querySelector('h2').textContent, title);
+    assert.equal(owner.dialog().querySelector('.stepper-value').textContent.trim(), '0', 'opening must not add');
+    owner.dialog().querySelectorAll('button.stepper-button')[1].click();
+    el(owner.dialog(), 'BUTTON', '×').click();
+  }
   await ready(async () => {
     const score = (await api.state(owner.token(), first)).me;
     return score.donuts === 1 && score.latkes === 1;

@@ -961,22 +961,6 @@ button.food-button.is-pressed:not(:disabled) {
   transform: translate(2px, 3px) scale(.93);
 }
 
-.plus-one {
-  position: absolute;
-  z-index: 1;
-  inset-block-start: -6px;
-  inset-inline: 0;
-  margin-inline: auto;
-  inline-size: max-content;
-  padding: 2px 10px;
-  border: var(--border);
-  border-radius: 999px;
-  background: var(--paper);
-  font-size: 1.25rem;
-  font-weight: 900;
-  pointer-events: none;
-}
-
 @media (hover: hover) {
   .food-button:not(:disabled):hover,
   .profile-button:hover,
@@ -989,7 +973,6 @@ button.food-button.is-pressed:not(:disabled) {
 @media (prefers-reduced-motion: no-preference) {
   .food-button :is(img, .latke-mark, .add-donut-art) { transition: transform 130ms ease-out; }
   .food-button.is-tapped:not(.is-pressed) { animation: food-squash 360ms ease-out; }
-  .plus-one { animation: plus-float 700ms ease-out both; }
   .personal-counts b.bump { animation: count-bump 500ms ease-out; }
 }
 
@@ -997,12 +980,6 @@ button.food-button.is-pressed:not(:disabled) {
   0%, 25% { transform: translate(2px, 3px) scale(1.04, .84); }
   60% { transform: scale(.97, 1.07); }
   100% { transform: none; }
-}
-
-@keyframes plus-float {
-  0% { transform: translateY(0) scale(.7); opacity: 1; }
-  60% { opacity: 1; }
-  100% { transform: translateY(-58px) scale(1.15); opacity: 0; }
 }
 
 @keyframes count-bump {

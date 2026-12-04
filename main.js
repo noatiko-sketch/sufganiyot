@@ -128,11 +128,6 @@ function showCount(node, count) {
 
 function tapFeedback(button) {
   flash(button, 'is-tapped', 360);
-  const plus = textNode('plus-one', '+1');
-  plus.dir = 'ltr';
-  plus.setAttribute('aria-hidden', 'true');
-  button.append(plus);
-  setTimeout(() => plus.remove(), 700);
 }
 
 function foodTag(food, count, tag = document.createElement('span')) {
@@ -533,7 +528,7 @@ for (const [id, food] of [['add-donut', 'donuts'], ['add-latke', 'latkes']]) {
   button.addEventListener('click', () => {
     if (!snapshot.me) return;
     tapFeedback(button);
-    void changeCount(food, 1);
+    dialogs.countStepper(food);
   });
 }
 

@@ -20,7 +20,8 @@ const assets = new Map([
   ['/dialogs.js', ['dialogs.js', 'text/javascript; charset=utf-8']],
   ['/assets/donut-avatars.png', ['assets/donut-avatars.png', 'image/png']],
   ['/assets/sufganiyah.webp', ['assets/sufganiyah.webp', 'image/webp']],
-  ['/assets/levivot.webp', ['assets/levivot.webp', 'image/webp']]
+  ['/assets/levivot.webp', ['assets/levivot.webp', 'image/webp']],
+  ['/assets/share.jpg', ['assets/share.jpg', 'image/jpeg']]
 ]);
 
 function withTransaction(database, callback) {

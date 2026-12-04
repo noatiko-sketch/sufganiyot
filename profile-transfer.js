@@ -29,3 +29,40 @@ export async function restorePreviewProfile() {
     previous.postMessage('sufganiyot-profile-ready', previewOrigin);
   });
 }
+
+export async function continueOnNewDomain() {
+  const destination = new URL(location.search, 'https://sufganyot.com/');
+  let player;
+  let group;
+  try {
+    await restorePreviewProfile();
+    player = localStorage.getItem('hanukkah.player');
+    group = localStorage.getItem('hanukkah.group');
+  } catch {
+    // Continue without a profile when browser storage is unavailable.
+  }
+
+  if (!uuid.test(player ?? '')) {
+    location.replace(destination);
+    return;
+  }
+
+  const form = document.createElement('form');
+  form.method = 'POST';
+  form.action = new URL('/continue-profile', destination).href;
+  form.hidden = true;
+  for (const [name, value] of Object.entries({
+    player,
+    group,
+    invite: destination.searchParams.get('group')
+  })) {
+    if (!uuid.test(value ?? '')) continue;
+    const input = document.createElement('input');
+    input.type = 'hidden';
+    input.name = name;
+    input.value = value;
+    form.append(input);
+  }
+  document.body.append(form);
+  form.submit();
+}

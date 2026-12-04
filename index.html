@@ -6,7 +6,15 @@
   <meta name="theme-color" content="#f5e7d3">
   <title>סופגניות ולביבות</title>
   <link rel="stylesheet" href="./style.css?v=8">
-  <script type="module" src="./main.js?v=8"></script>
+  <script type="module">
+    if (location.origin === 'https://noatiko-sketch.github.io') {
+      document.querySelector('.shell').hidden = true;
+      const { continueOnNewDomain } = await import('./profile-transfer.js?v=9');
+      await continueOnNewDomain();
+    } else {
+      await import('./main.js?v=8');
+    }
+  </script>
 </head>
 <body>
   <main id="flow-screen" class="flow-screen" aria-labelledby="flow-title" hidden></main>

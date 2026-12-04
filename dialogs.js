@@ -33,7 +33,7 @@ function button(text, action, variant = '') {
   return node;
 }
 
-// Privacy notice shown on the screens where a visitor creates or joins a group.
+// Privacy notice shown under the name field when a visitor joins a group.
 function privacyNotice() {
   const node = element('details', 'privacy-note');
   node.append(element('summary', '', 'פרטיות'));
@@ -329,7 +329,7 @@ export function createDialogs(handlers) {
     heading.id = 'flow-title';
     heading.tabIndex = -1;
     const body = element('div', 'flow-body');
-    content.append(art, heading, body, privacyNotice());
+    content.append(art, heading, body);
     const rain = element('div', 'donut-rain');
     rain.setAttribute('aria-hidden', 'true');
     screen.replaceChildren(rain, content);
@@ -462,7 +462,9 @@ export function createDialogs(handlers) {
     input.addEventListener('input', () => track('name_typing', { group: target, flow }), { once: true });
     picker.node.addEventListener('click', () => track('icon_pick', { group: target, flow }), { once: true });
     input.addEventListener('focus', update);
-    form.append(input, list, hint, picker.node);
+    form.append(input, list, hint);
+    if (group) form.append(privacyNotice());
+    form.append(picker.node);
     formAction(form, created ? 'יצירת קבוצה' : 'הצטרפות לקבוצה', status, async () => {
       const name = nameValue(input);
       track('name_submit', { group: target, flow });

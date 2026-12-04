@@ -1,3 +1,22 @@
+export const iconCount = 24;
+// Both sheets are 4 × 3 grids: icons 0–11 are donuts, 12–23 are latkes.
+export function paintIcon(node, index) {
+  const cell = index % 12;
+  node.classList.toggle('latke-icon', index >= 12);
+  node.style.setProperty('--icon-column', `${(cell % 4) * 100 / 3}%`);
+  node.style.setProperty('--icon-row', `${Math.floor(cell / 4) * 50}%`);
+}
+
+export function defaultIcon(id) {
+  const hash = [...id].reduce((total, char) => (total * 31 + char.charCodeAt(0)) % 12, 0);
+  // Keeps the donut that each existing participant already had.
+  return Math.floor(hash / 4) * 4 + 3 - (hash % 4);
+}
+
+export const iconOf = (member) => Number.isInteger(member.icon) ? member.icon : defaultIcon(member.id);
+
+const nameKey = (name) => name.replace(/\s/g, '');
+
 function element(tag, className, text) {
   const node = document.createElement(tag);
   if (className) node.className = className;
@@ -144,6 +163,30 @@ function groupButton(group, action) {
   return control;
 }
 
+function iconPicker(selected) {
+  const picker = element('fieldset', 'icon-picker');
+  picker.append(element('legend', '', 'האייקון שלי'));
+  let value = selected;
+  const options = Array.from({ length: iconCount }, (_, index) => {
+    const option = element('button', 'icon-option');
+    option.type = 'button';
+    option.setAttribute('aria-label', index < 12 ? `סופגנייה ${index + 1}` : `לביבה ${index - 11}`);
+    const art = element('span', 'icon-art');
+    art.setAttribute('aria-hidden', 'true');
+    paintIcon(art, index);
+    option.append(art);
+    option.addEventListener('click', () => set(index));
+    picker.append(option);
+    return option;
+  });
+  function set(next) {
+    value = next;
+    options.forEach((option, index) => option.setAttribute('aria-pressed', String(index === value)));
+  }
+  set(value);
+  return { node: picker, set, get value() { return value; } };
+}
+
 function nameValue(input) {
   const value = input.value.trim();
   if (!value) throw { publicMessage: 'יש להזין שם.' };
@@ -182,56 +225,45 @@ export async function copyInvite(input, status, isCurrent) {
   }
 }
 
-function donutLandingHeight(x, size, pile) {
-  let center = size / 2 - 5;
-  for (const settled of pile) {
-    const distance = Math.abs(x - settled.x);
-    const contact = (size + settled.size) * .34;
-    if (distance < contact) {
-      center = Math.max(center, settled.center + Math.sqrt(contact ** 2 - distance ** 2) * .8);
-    }
-  }
-  return center;
-}
-
-function fillDonutRain(rain) {
+function fillDonutRain(screen, rain) {
   const width = rain.clientWidth || 390;
-  const count = Math.min(38, Math.max(23, Math.round(width / 17)));
-  const pile = [];
+  const viewport = globalThis.innerHeight || 800;
+  const size = Math.min(74, Math.max(56, width * .16));
+  const pileHeight = Math.round(Math.min(230, Math.max(150, viewport * .24)));
+  screen.style.setProperty('--pile-height', `${pileHeight}px`);
+  // Overlapping, staggered rows leave no gaps once everything has landed.
+  const stepX = size * .52;
+  const stepY = size * .42;
+  const rows = Math.ceil((pileHeight - size * .6) / stepY) + 1;
+  const columns = Math.ceil(width / stepX) + 1;
+  let previous = -1;
 
-  for (let index = 0; index < count; index++) {
-    const size = Math.min(66, Math.max(46, width * .135)) * (.83 + Math.random() * .45);
-    let x = width * (.03 + Math.random() * .94);
-    let center = donutLandingHeight(x, size, pile);
+  for (let row = 0; row < rows; row++) {
+    const top = row === rows - 1;
+    for (let column = 0; column < columns; column++) {
+      const x = column * stepX + (row % 2 ? stepX / 2 : 0) + (Math.random() - .5) * size * .16;
+      const y = row * stepY - size * .24 + (Math.random() - .5) * size * (top ? .34 : .14);
+      let design = Math.floor(Math.random() * 12);
+      if (design === previous) design = (design + 5) % 12;
+      previous = design;
 
-    // Keep the pile below the form by looking for a lower landing spot when it gets tall.
-    for (let attempt = 0; attempt < 12 && center + size / 2 > 168; attempt++) {
-      const nextX = width * (.03 + Math.random() * .94);
-      const nextCenter = donutLandingHeight(nextX, size, pile);
-      if (nextCenter < center) {
-        x = nextX;
-        center = nextCenter;
-      }
+      const donut = element('span', 'falling-donut icon-art');
+      paintIcon(donut, design);
+      const own = size * (.94 + Math.random() * .22);
+      // Mostly random timing, with a slight bias so lower layers tend to land first.
+      const delay = 150 + Math.random() * 3200 + row * 260;
+      donut.style.setProperty('--fall-size', `${own}px`);
+      donut.style.setProperty('--fall-x', `${x / width * 100}%`);
+      donut.style.setProperty('--pile-y', `${y}px`);
+      donut.style.setProperty('--fall-delay', `${delay}ms`);
+      donut.style.setProperty('--fall-duration', `${700 + Math.random() * 650}ms`);
+      donut.style.setProperty('--fall-drift', `${(Math.random() - .5) * size * 1.4}px`);
+      donut.style.setProperty('--fall-start', `${(Math.random() - .5) * 360}deg`);
+      donut.style.setProperty('--fall-turn', `${(Math.random() - .5) * 90}deg`);
+      donut.style.setProperty('--fall-bounce', `${-3 - Math.random() * 9}px`);
+      donut.style.setProperty('--fall-layer', String(Math.floor(Math.random() * 20) + (rows - row) * 4));
+      rain.append(donut);
     }
-    pile.push({ x, center, size });
-
-    const donut = element('img', 'falling-donut');
-    donut.src = './assets/sufganiyah.webp?v=2';
-    donut.alt = '';
-    donut.width = 320;
-    donut.height = 320;
-    const landing = 850 + index * 66 + Math.random() * 56;
-    const duration = 570 + Math.random() * 400;
-    donut.style.setProperty('--fall-size', `${size}px`);
-    donut.style.setProperty('--fall-x', `${x / width * 100}%`);
-    donut.style.setProperty('--pile-y', `${center - size / 2}px`);
-    donut.style.setProperty('--fall-delay', `${landing - duration * .84}ms`);
-    donut.style.setProperty('--fall-duration', `${duration}ms`);
-    donut.style.setProperty('--fall-drift', `${(Math.random() - .5) * size * 1.7}px`);
-    donut.style.setProperty('--fall-start', `${(Math.random() - .5) * 420}deg`);
-    donut.style.setProperty('--fall-turn', `${(Math.random() - .5) * 130}deg`);
-    donut.style.setProperty('--fall-bounce', `${-3 - Math.random() * 10}px`);
-    rain.append(donut);
   }
 }
 
@@ -270,7 +302,7 @@ export function createDialogs(handlers) {
     heading.tabIndex = -1;
     const body = element('div', 'flow-body');
     content.append(art, heading, body);
-    const rain = view === 'onboarding' ? element('div', 'donut-rain') : null;
+    const rain = view === 'manage' ? null : element('div', 'donut-rain');
     if (rain) {
       rain.setAttribute('aria-hidden', 'true');
       screen.replaceChildren(rain, content);
@@ -280,7 +312,7 @@ export function createDialogs(handlers) {
     screen.dataset.view = view;
     screen.hidden = false;
     game.hidden = true;
-    if (rain) fillDonutRain(rain);
+    if (rain) fillDonutRain(screen, rain);
     heading.focus();
     return body;
   }
@@ -309,22 +341,111 @@ export function createDialogs(handlers) {
     if (screen.hidden && !dialog.open && initialFocus?.isConnected) initialFocus.focus();
   });
 
-  function onboarding({ group, warning } = {}) {
-    const title = group ? (group.name ? `הצטרפות לקבוצה ${group.name}` : 'הצטרפות לקבוצה') : 'איך קוראים לך?';
-    const body = showScreen('onboarding', title);
+  function warn(status, warning) {
+    if (!warning) return;
+    status.dataset.tone = 'error';
+    status.textContent = warning;
+  }
+
+  // First visit without an invitation: the only way forward is a new group.
+  function onboarding({ group, warning, current } = {}) {
+    if (group) return pickName({ group, warning, current });
+    const body = showScreen('onboarding', 'sufganyot');
+    const status = statusLine();
+    warn(status, warning);
+    const actions = element('div', 'dialog-actions');
+    actions.append(button('יצירת קבוצה', () => newGroup(), 'primary'));
+    body.append(actions, status);
+  }
+
+  function newGroup(name = '') {
+    const body = showScreen('create', 'יצירת קבוצה חדשה', { back: () => onboarding() });
+    const form = element('form');
+    const input = nameField(name);
+    const groupId = crypto.randomUUID();
+    form.append(field('שם הקבוצה', input));
+    formAction(form, 'המשך', statusLine(), async () => {
+      const groupName = nameValue(input);
+      pickName({ newGroup: { id: groupId, name: groupName } });
+    });
+    body.append(form);
+  }
+
+  // Joining through a link, or naming yourself in a group you are creating.
+  function pickName({ group, newGroup: created, warning, current }) {
+    const members = group?.members ?? [];
+    const body = showScreen(group ? 'onboarding' : 'create', 'בחר שם', {
+      back: created ? () => newGroup(created.name) : undefined
+    });
+    const groupName = group?.name ?? created?.name;
+    if (groupName) body.append(element('p', 'flow-group', `קבוצת ${groupName}`));
     const form = element('form');
     const input = nameField();
-    input.autocomplete = 'nickname';
+    input.setAttribute('aria-label', 'בחר שם');
+    input.placeholder = members.length ? 'שם קיים או שם חדש' : 'השם שלי';
+    const list = element('div', 'name-options');
+    list.hidden = true;
+    const hint = element('p', 'name-hint');
+    hint.setAttribute('role', 'status');
+    const picker = iconPicker(current ? iconOf(current) : Math.floor(Math.random() * iconCount));
     const status = statusLine();
-    form.append(field('השם שלך', input));
-    formAction(form, group ? 'הצטרפות לקבוצה' : 'כניסה', status, async () => {
-      await handlers.createProfile(nameValue(input), group?.id);
-      if (body.isConnected) close();
+    let match = null;
+    let matched = false;
+    const ownIcon = { value: picker.value };
+
+    const options = members.map((member) => {
+      const option = element('button', 'name-option');
+      option.type = 'button';
+      option.append(handlers.participantAvatar(member, 'dialog-avatar'), element('bdi', '', member.name));
+      option.addEventListener('click', () => {
+        input.value = member.name;
+        update();
+        list.hidden = true;
+      });
+      list.append(option);
+      return { member, option };
     });
-    if (warning) {
-      status.dataset.tone = 'error';
-      status.textContent = warning;
+
+    function update() {
+      const typed = nameKey(input.value);
+      match = members.find((member) => nameKey(member.name) === typed) ?? null;
+      let visible = 0;
+      for (const { member, option } of options) {
+        option.hidden = !nameKey(member.name).includes(typed);
+        if (!option.hidden) visible++;
+      }
+      list.hidden = visible === 0;
+      if (match && !matched) {
+        ownIcon.value = picker.value;
+        picker.set(iconOf(match));
+        matched = true;
+      } else if (match) {
+        picker.set(iconOf(match));
+      } else if (matched) {
+        picker.set(ownIcon.value);
+        matched = false;
+      }
+      hint.textContent = match ? `השם כבר בקבוצה. הכניסה תהיה בתור ${match.name}.` : '';
+      const submit = form.querySelector('.dialog-button.primary');
+      if (submit) submit.textContent = created ? 'יצירת קבוצה' : match ? `כניסה בתור ${match.name}` : 'הצטרפות לקבוצה';
     }
+
+    input.addEventListener('input', update);
+    input.addEventListener('focus', update);
+    form.append(input, list, hint, picker.node);
+    formAction(form, created ? 'יצירת קבוצה' : 'הצטרפות לקבוצה', status, async () => {
+      const name = nameValue(input);
+      if (created) {
+        await handlers.createProfileAndGroup(name, picker.value, created);
+      } else {
+        await handlers.enterGroup({ group: group.id, name, icon: picker.value, member: match });
+      }
+      if (body.isConnected) {
+        close();
+        if (created) document.getElementById('copy-group-link').focus();
+      }
+    });
+    warn(status, warning);
     body.append(form);
   }
 
@@ -346,13 +467,16 @@ export function createDialogs(handlers) {
     const nameForm = element('form');
     const input = nameField(me.name);
     input.autocomplete = 'nickname';
+    const avatar = handlers.participantAvatar(me, 'dialog-avatar');
+    const picker = iconPicker(iconOf(me));
+    picker.node.addEventListener('click', () => paintIcon(avatar, picker.value));
     const profile = element('div', 'dialog-profile');
-    profile.append(handlers.participantAvatar(me.id, 'dialog-avatar'), field('השם שלי', input));
-    nameForm.append(profile);
+    profile.append(avatar, field('השם שלי', input));
+    nameForm.append(profile, picker.node);
     const nameStatus = statusLine();
-    formAction(nameForm, 'שמירת שם', nameStatus, async () => {
-      await handlers.renameProfile(nameValue(input));
-      nameStatus.textContent = 'השם נשמר.';
+    formAction(nameForm, 'שמירה', nameStatus, async () => {
+      await handlers.saveProfile(nameValue(input), picker.value);
+      nameStatus.textContent = 'נשמר.';
     });
     body.append(nameForm);
   }
@@ -538,7 +662,7 @@ export function createDialogs(handlers) {
     for (const member of members) {
       const row = element('div', 'dialog-row');
       const person = element('div', 'rank-person');
-      person.append(handlers.participantAvatar(member.id, 'dialog-avatar'), element('bdi', '', member.name));
+      person.append(handlers.participantAvatar(member, 'dialog-avatar'), element('bdi', '', member.name));
       row.append(person);
       if (member.id !== meId) {
         const remove = button('הוצאה מהקבוצה', () => {

@@ -14,14 +14,14 @@
   <meta property="og:image:width" content="1080">
   <meta property="og:image:height" content="1080">
   <meta name="twitter:card" content="summary_large_image">
-  <link rel="stylesheet" href="./style.css?v=10">
+  <link rel="stylesheet" href="./style.css?v=11">
   <script type="module">
     if (location.origin === 'https://noatiko-sketch.github.io') {
       document.querySelector('.shell').hidden = true;
       const { continueOnNewDomain } = await import('./profile-transfer.js?v=9');
       await continueOnNewDomain();
     } else {
-      await import('./main.js?v=10');
+      await import('./main.js?v=11');
     }
   </script>
 </head>
@@ -32,7 +32,7 @@
       <button type="button" id="settings" class="settings-button" aria-label="הגדרות" aria-haspopup="dialog" title="הגדרות">
         <span class="menu-dots" aria-hidden="true"><i></i><i></i><i></i><i></i></span>
       </button>
-      <h1 class="wordmark" lang="en" dir="ltr">sufganyot</h1>
+      <h1 class="wordmark" lang="en" dir="ltr">sufganyot<img src="./assets/sufganiyah.webp?v=2" width="320" height="320" alt=""></h1>
       <p id="group-label" class="group-label" hidden></p>
       <button type="button" id="copy-group-link" class="dialog-button" hidden>העתקת קישור</button>
     </header>

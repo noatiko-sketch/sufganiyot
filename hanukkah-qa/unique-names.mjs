@@ -10,24 +10,34 @@ const second = crypto.randomUUID();
 const taken = error => error.code === 'name_taken';
 try {
   await api.register(first, 'דנה בדיקה');
+  const group = await api.createGroup(first, 'קבוצה', crypto.randomUUID());
   const original = (await api.state(first)).me.id;
   for (const name of ['דנה בדיקה', 'דנהבדיקה', ' דנה   בדיקה ', 'דנה\tבדיקה', 'דנה\u00a0בדיקה', 'דנה\u2003בדיקה']) {
-    await assert.rejects(api.register(second, name), taken);
+    await assert.rejects(api.enter(second, group, name, 3), taken);
   }
-  await api.register(second, 'שם אחר');
+  await api.enter(second, group, 'שם אחר', 15);
+  assert.equal((await api.state(second)).me.icon, 15);
   await assert.rejects(api.rename(second, 'דנה  בדיקה'), taken);
-  assert.equal((await api.state(second)).me.name, 'שם אחר');
-  await api.rename(first, 'דנה   בדיקה');
-  await api.register(first, 'דנה   בדיקה');
-  assert.equal((await api.state(first)).me.id, original);
-  await api.rename(first, 'דנה חדשה');
-  const third = crypto.randomUUID();
-  await api.register(third, 'דנהבדיקה');
+  // The same name is allowed outside the group, but cannot then join it.
+  const outsider = crypto.randomUUID();
+  await api.register(outsider, 'דנה בדיקה');
+  await assert.rejects(api.joinGroup(outsider, group), taken);
+  assert.deepEqual((await api.inviteInfo(group)).members.map(member => member.name).sort(), ['דנה בדיקה', 'שם אחר'].sort());
+  // A browser that forgot its user continues as an existing member, limited to opened groups.
+  const hidden = await api.createGroup(first, 'פרטית', crypto.randomUUID());
+  const forgotten = crypto.randomUUID();
+  await api.claim(forgotten, group, original);
+  const view = await api.state(forgotten, hidden);
+  assert.equal(view.me.id, original);
+  assert.deepEqual(view.groups.map(item => item.id), [group]);
+  assert.equal(view.board.length, 0);
+  await assert.rejects(api.deleteGroup(forgotten, hidden), error => error.code === 'group_owner_required');
+  await assert.rejects(api.claim(crypto.randomUUID(), group, (await api.state(outsider)).me.id), error => error.code === 'member_not_found');
   const attempts = await Promise.allSettled(Array.from({ length: 12 }, (_, i) =>
-    api.register(crypto.randomUUID(), 'בדיקת' + ' '.repeat(i) + 'מרוץ')));
+    api.enter(crypto.randomUUID(), group, 'בדיקת' + ' '.repeat(i) + 'מרוץ', i)));
   assert.equal(attempts.filter(item => item.status === 'fulfilled').length, 1);
   assert.ok(attempts.filter(item => item.status === 'rejected').every(item => taken(item.reason)));
-  console.log('PASS unique names, Unicode whitespace, rename, idempotent registration and 12 simultaneous registrations');
+  console.log('PASS names unique inside a group, icons, continuing as an existing member');
 } finally {
   await new Promise(resolve => server.close(resolve));
 }

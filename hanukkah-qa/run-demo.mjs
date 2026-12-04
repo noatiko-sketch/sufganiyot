@@ -235,9 +235,18 @@ function browser(url, store = new Map(), clipboardFailure = false, transformResp
 }
 
 async function onboarding(session, name, group) {
+  if (!group) {
+    // Without an invitation the first screen only starts a group; seed the profile directly.
+    const token = crypto.randomUUID();
+    await createApi({ rpcBase: new URL('api', session.location.href).pathname === '/api' ? new URL('/api', session.location.href).href : '' }).register(token, name);
+    session.store.set('hanukkah.player', token);
+    await session.load();
+    await ready(() => !session.controls.get('add-donut').disabled, 'remembered profile did not load');
+    return;
+  }
   await session.load();
-  const dialog = await ready(() => !session.flow().hidden && session.flow(), 'onboarding did not open');
-  if (group) assert.match(dialog.querySelector('h1').textContent, new RegExp(group));
+  const dialog = await ready(() => !session.flow().hidden && session.flow().querySelector('form') && session.flow(), 'name screen did not open');
+  assert.match(dialog.textContent, new RegExp(group));
   const form = dialog.querySelector('form');
   form.querySelector('input').value = name;
   form.submit();
@@ -289,19 +298,14 @@ try {
   let delayedStarted = false;
   const owner = browser(origin);
   await onboarding(owner, named.owner);
-  const duplicate = browser(origin);
-  await duplicate.load();
-  const duplicateForm = await ready(() => duplicate.flow().querySelector('form'), 'duplicate name form missing');
-  const donuts = duplicate.flow().querySelectorAll('.falling-donut');
-  assert.ok(donuts.length >= 20);
-  assert.ok(donuts.every(donut => donut.tagName === 'IMG' && donut.src.includes('sufganiyah.webp')));
-  assert.ok(donuts.some(donut => parseFloat(donut.getAttribute('--pile-y')) > 25));
-  duplicateForm.querySelector('input').value = named.owner.replace(/\s/g, '');
-  duplicateForm.submit();
-  await ready(() => duplicate.flow().textContent.includes('השם הזה תפוס, בחר שם אחר'), 'duplicate name feedback missing');
-  assert.equal(duplicate.flow().hidden, false);
-  assert.equal(duplicate.token(), undefined);
-  assert.deepEqual(duplicate.flow().querySelectorAll('.falling-donut'), donuts, 'duplicate-name feedback restarted the rain');
+  const visitor = browser(origin);
+  await visitor.load();
+  await ready(() => !visitor.flow().hidden, 'first screen missing');
+  assert.equal(visitor.flow().querySelector('input'), null);
+  assert.ok(el(visitor.flow(), 'BUTTON', 'יצירת קבוצה'));
+  const donuts = visitor.flow().querySelectorAll('.falling-donut');
+  assert.ok(donuts.length >= 60);
+  assert.ok(new Set(donuts.map(donut => donut.getAttribute('--icon-column') + donut.getAttribute('--icon-row'))).size >= 8);
   demo.users.push({role:'מנהלת', name:named.owner, id:(await api.state(owner.token())).me.id});
   let walkthrough = openSettings(owner, 'הפרופיל שלי');
   el(walkthrough, 'BUTTON', 'חזרה').click();

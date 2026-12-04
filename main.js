@@ -1,7 +1,7 @@
 import { restorePreviewProfile } from "./profile-transfer.js";
-import { createApi } from './api.js?v=7';
+import { createApi } from './api.js?v=8';
 import { service } from './config.js';
-import { copyInvite, createDialogs } from './dialogs.js?v=10';
+import { copyInvite, createDialogs, iconOf, paintIcon } from './dialogs.js?v=11';
 
 await restorePreviewProfile();
 const api = createApi(service);
@@ -32,7 +32,8 @@ function message(error) {
     group_not_found: 'הקבוצה לא נמצאה.',
     removed_from_group: 'הוסרת מהקבוצה הזו.',
     group_owner_required: 'רק מנהל הקבוצה יכול לבצע את הפעולה.',
-    invalid_group: 'קישור ההזמנה אינו תקין.'
+    invalid_group: 'קישור ההזמנה אינו תקין.',
+    name_taken: 'השם שלך כבר קיים בקבוצה הזו. אפשר לבחור אותו אם זה אתה, או להכניס שם אחר.'
   })[error.code] || 'לא הצלחנו להתחבר. אפשר לנסות שוב.';
 }
 
@@ -96,21 +97,11 @@ function textNode(className, text, tag = 'span') {
   return element;
 }
 
-// Each frame is a 340 × 340 crop of the original 1600 × 1300 artwork.
-const avatarColumns = [4.761905, 34.920635, 65.079365, 95.238095];
-const avatarRows = [5.520833, 47.916667, 89.583333];
-
-function participantAvatar(id, context = '') {
-  // Registration assigns a random, permanent UUID. Its mix selects the same
-  // illustration in every group and browser without another stored value.
-  const variantCount = avatarColumns.length * avatarRows.length;
-  const index = [...id].reduce((hash, char) => (hash * 31 + char.charCodeAt(0)) % variantCount, 0);
+function participantAvatar(member, context = '') {
   const avatar = document.createElement('span');
-  avatar.className = context ? `rank-avatar ${context}` : 'rank-avatar';
+  avatar.className = context ? `rank-avatar icon-art ${context}` : 'rank-avatar icon-art';
   avatar.setAttribute('aria-hidden', 'true');
-  avatar.setAttribute('style',
-    `--avatar-column: ${avatarColumns[index % avatarColumns.length]}%; --avatar-row: ${avatarRows[Math.floor(index / avatarColumns.length)]}%`
-  );
+  paintIcon(avatar, iconOf(member));
   return avatar;
 }
 
@@ -185,7 +176,7 @@ function render() {
     total.setAttribute('aria-label', `סך הכול ${item.total}`);
     const person = document.createElement('div');
     person.className = 'rank-person';
-    person.append(participantAvatar(item.id), name);
+    person.append(participantAvatar(item), name);
     row.append(textNode('rank-number', String(index + 1)), person, foods, total);
     return row;
   }));
@@ -227,19 +218,19 @@ function clearInvite() {
   history.replaceState(null, '', url);
 }
 
-async function openOnboarding() {
+async function openOnboarding({ warning, current } = {}) {
   if (invite === null) {
-    dialogs.onboarding();
+    dialogs.onboarding({ warning });
     return;
   }
   try {
-    dialogs.onboarding({ group: await api.inviteInfo(invite) });
+    dialogs.onboarding({ group: await api.inviteInfo(invite), warning, current });
   } catch (error) {
     if (error.code === 'group_not_found') {
       clearInvite();
       dialogs.onboarding({ warning: message(error) });
     } else {
-      dialogs.onboarding({ group: { id: invite }, warning: message(error) });
+      dialogs.onboarding({ group: { id: invite }, warning: message(error), current });
     }
   }
 }
@@ -262,27 +253,54 @@ const dialogs = createDialogs({
   participantAvatar,
   getState: () => ({ ...snapshot, activeGroupId }),
   inviteUrl,
-  async createProfile(name, invitedGroupId) {
-    await serialized(async () => {
-      await api.register(token, name);
-      localStorage.setItem(playerKey, token);
-      if (!invitedGroupId) {
-        await refresh();
-        notice();
-        return;
-      }
-      try {
-        await joinGroup(invitedGroupId);
-      } catch (error) {
-        if (!isUnavailableInvite(error)) throw error;
-        clearInvite();
-        await refresh();
-        notice(message(error));
-      }
-    });
-  },
-  renameProfile: (name) => serialized(async () => {
+  createProfileAndGroup: (name, icon, group) => serialized(async () => {
+    await api.register(token, name);
+    localStorage.setItem(playerKey, token);
+    // Also applies a corrected name when an earlier attempt stopped halfway.
     await api.rename(token, name);
+    await api.setIcon(token, icon);
+    await api.createGroup(token, group.name, group.id);
+    clearInvite();
+    await refresh(group.id);
+    notice();
+  }),
+  enterGroup: ({ group, name, icon, member }) => serialized(async () => {
+    const known = Boolean(snapshot.me);
+    try {
+      if (member) {
+        // Continuing as someone already in the group: this browser gets its own key.
+        const next = crypto.randomUUID();
+        await api.claim(next, group, member.id);
+        token = next;
+        localStorage.setItem(playerKey, token);
+        if (icon !== iconOf(member)) await api.setIcon(token, icon);
+        await refresh(group);
+        clearInvite();
+      } else if (known) {
+        await api.rename(token, name);
+        await api.setIcon(token, icon);
+        await joinGroup(group);
+      } else {
+        await api.enter(token, group, name, icon);
+        localStorage.setItem(playerKey, token);
+        await refresh(group);
+        clearInvite();
+      }
+      notice();
+    } catch (error) {
+      if (!isUnavailableInvite(error)) throw error;
+      clearInvite();
+      if (!snapshot.me) {
+        dialogs.onboarding({ warning: message(error) });
+        throw error;
+      }
+      await refresh();
+      notice(message(error));
+    }
+  }),
+  saveProfile: (name, icon) => serialized(async () => {
+    await api.rename(token, name);
+    await api.setIcon(token, icon);
     await refresh();
   }),
   editCounts: ({ donuts, latkes }) => serialized(async () => {
@@ -378,6 +396,12 @@ async function start() {
         await joinGroup(invite);
       } catch (error) {
         if (error.code === 'player_not_found') throw error;
+        if (error.code === 'name_taken') {
+          // The remembered name already belongs to someone in this group.
+          await refresh();
+          await openOnboarding({ warning: message(error), current: snapshot.me });
+          return;
+        }
         const unavailable = isUnavailableInvite(error);
         if (unavailable) clearInvite();
         await refresh();

@@ -424,10 +424,19 @@ h1, h2, h3 {
 .wordmark {
   grid-area: wordmark;
   justify-self: end;
+  display: flex;
+  align-items: center;
+  gap: 5px;
   font-size: 1.25rem;
   font-weight: 900;
   line-height: 1;
   letter-spacing: -.035em;
+}
+
+.wordmark img {
+  inline-size: 30px;
+  block-size: 30px;
+  object-fit: contain;
 }
 
 #copy-group-link {
@@ -596,11 +605,98 @@ h1, h2, h3 {
   border-radius: 10px;
   outline: 1px solid var(--ink);
   outline-offset: -1px;
-  background-color: var(--cream);
-  background-image: url("./assets/donut-avatars.png");
+}
+
+.icon-art {
+  aspect-ratio: 1;
+  background-image: url("./assets/donuts12.webp");
   background-repeat: no-repeat;
-  background-size: 470.588235% 382.352941%;
-  background-position: var(--avatar-column, 4.761905%) var(--avatar-row, 5.520833%);
+  background-size: 400% 300%;
+  background-position: var(--icon-column, 0%) var(--icon-row, 0%);
+}
+
+.icon-art.latke-icon {
+  background-image: url("./assets/levivot.webp");
+}
+
+.rank-avatar.icon-art {
+  background-color: var(--cream);
+}
+
+.icon-picker {
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: 6px;
+  min-inline-size: 0;
+  margin: 0;
+  padding: 0;
+  border: 0;
+}
+
+.icon-picker legend {
+  margin-block-end: 8px;
+  padding: 0;
+  font-weight: 700;
+}
+
+.icon-option {
+  display: grid;
+  min-inline-size: 0;
+  padding: 2px;
+  border: 2px solid transparent;
+  border-radius: 12px;
+  background: transparent;
+}
+
+.icon-option[aria-pressed="true"] {
+  border-color: var(--ink);
+  background: var(--lavender);
+  box-shadow: var(--control-shadow);
+}
+
+.icon-option .icon-art {
+  display: block;
+  inline-size: 100%;
+}
+
+.flow-body input:not([type]) {
+  inline-size: 100%;
+  min-block-size: 48px;
+  padding: 10px 12px;
+  border: var(--border);
+  border-radius: var(--control-radius);
+  background: var(--paper);
+  font-size: 1rem;
+}
+
+.flow-group {
+  text-align: center;
+  font-weight: 800;
+}
+
+.name-options {
+  display: grid;
+  gap: 6px;
+  max-block-size: 190px;
+  overflow-y: auto;
+  padding: 2px;
+}
+
+.name-option {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-block-size: 50px;
+  padding: 4px 8px;
+  border: 1px solid var(--ink);
+  border-radius: var(--control-radius);
+  background: var(--paper);
+  text-align: start;
+  font-weight: 700;
+}
+
+.name-hint:empty {
+  position: absolute;
 }
 
 .dialog-avatar {
@@ -951,26 +1047,35 @@ button.rank-name {
   background: var(--cream);
 }
 
-.flow-screen[data-view="onboarding"] {
+.flow-screen:is([data-view="onboarding"], [data-view="create"]) {
   overflow: clip;
-  padding-block: max(32px, env(safe-area-inset-top)) max(190px, env(safe-area-inset-bottom));
+  padding-block: max(32px, env(safe-area-inset-top)) calc(var(--pile-height, 180px) + 24px);
   background-color: var(--pink);
   background-image: radial-gradient(var(--ink) 1px, transparent 1px);
   background-size: 24px 24px;
 }
 
-.flow-screen[data-view="onboarding"] .flow-content {
+.flow-screen:is([data-view="onboarding"], [data-view="create"]) .flow-content {
   position: relative;
   z-index: 1;
-  padding: 24px;
+  padding: clamp(16px, 5vw, 28px);
   border: var(--border);
   border-radius: var(--radius);
   background: var(--paper);
   box-shadow: var(--shadow);
 }
 
-.flow-screen[data-view="onboarding"] .flow-art {
+.flow-screen:is([data-view="onboarding"], [data-view="create"]) .flow-art {
   display: none;
+}
+
+/* The first screen holds only the button; its title stays for screen readers. */
+.flow-screen[data-view="onboarding"] .flow-content:not(:has(form)) h1 {
+  position: absolute;
+  inline-size: 1px;
+  block-size: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
 }
 
 .donut-rain {
@@ -982,17 +1087,21 @@ button.rank-name {
 
 .falling-donut {
   position: absolute;
+  z-index: var(--fall-layer);
   left: var(--fall-x);
   bottom: var(--pile-y);
   inline-size: var(--fall-size);
-  block-size: auto;
   transform: translateX(-50%) rotate(var(--fall-turn));
   animation: donut-fall var(--fall-duration) var(--fall-delay) both;
 }
 
+.donut-rain {
+  isolation: isolate;
+}
+
 @keyframes donut-fall {
   0% {
-    transform: translate(calc(-50% + var(--fall-drift)), -110dvh) rotate(var(--fall-start));
+    transform: translate(calc(-50% + var(--fall-drift)), -120dvh) rotate(var(--fall-start));
     animation-timing-function: cubic-bezier(.44, 0, .82, .58);
   }
 
@@ -1007,10 +1116,6 @@ button.rank-name {
 
 @media (prefers-reduced-motion: reduce) {
   .falling-donut { animation: none; }
-}
-
-.flow-screen[data-view="create"] {
-  background: var(--yellow);
 }
 
 .flow-screen[data-view="manage"] {
@@ -1047,14 +1152,6 @@ button.rank-name {
   border-radius: var(--radius);
   background: var(--paper);
   box-shadow: var(--control-shadow);
-}
-
-.flow-screen[data-view="create"] .flow-content {
-  padding: clamp(16px, 5vw, 28px);
-  border: var(--border);
-  border-radius: var(--radius);
-  background: var(--paper);
-  box-shadow: var(--shadow);
 }
 
 .flow-content {

@@ -42,6 +42,16 @@ alter table donut_game_private.members enable row level security;
 alter table donut_game_private.actions enable row level security;
 revoke all on all tables in schema donut_game_private from public, anon, authenticated;
 
+-- Extra browsers that continued as an existing participant, per opened group.
+create table if not exists donut_game_private.devices (
+    token_hash bytea not null,
+    group_id uuid not null references donut_game_private.groups (id) on delete cascade,
+    player_id uuid not null references donut_game_private.players (id),
+    primary key (token_hash, group_id)
+);
+alter table donut_game_private.devices enable row level security;
+revoke all on donut_game_private.devices from public, anon, authenticated;
+
 create or replace function donut_game_private.token_hash(p_token uuid)
 returns bytea
 language sql
@@ -59,17 +69,46 @@ stable
 set search_path = ''
 as $$
 declare
+    v_hash bytea := donut_game_private.token_hash(p_token);
     v_player uuid;
 begin
-    select id into v_player
-    from donut_game_private.players
-    where token_hash = donut_game_private.token_hash(p_token);
-
-    if not found then
+    select id into v_player from donut_game_private.players where token_hash = v_hash;
+    if v_player is null then
+        select player_id into v_player from donut_game_private.devices
+        where token_hash = v_hash limit 1;
+    end if;
+    if v_player is null then
         raise exception 'player_not_found' using errcode = '42501';
     end if;
     return v_player;
 end;
+$$;
+
+-- The original browser sees all of its groups; an added browser only the ones it opened by link.
+create or replace function donut_game_private.can_access(p_token uuid, p_group uuid)
+returns boolean
+language sql
+stable
+set search_path = ''
+as $$
+    select exists (
+        select 1 from donut_game_private.players
+        where token_hash = donut_game_private.token_hash(p_token)
+    ) or exists (
+        select 1 from donut_game_private.devices
+        where token_hash = donut_game_private.token_hash(p_token) and group_id = p_group
+    );
+$$;
+
+create or replace function donut_game_private.grant_device(p_token uuid, p_group uuid)
+returns void
+language sql
+set search_path = ''
+as $$
+    insert into donut_game_private.devices (token_hash, group_id, player_id)
+    select token_hash, p_group, player_id from donut_game_private.devices
+    where token_hash = donut_game_private.token_hash(p_token) limit 1
+    on conflict (token_hash, group_id) do nothing;
 $$;
 
 create or replace function donut_game_private.name_key(p_name text)
@@ -80,8 +119,12 @@ as $$
     select translate(p_name, chr(9) || chr(10) || chr(11) || chr(12) || chr(13) || chr(32) || chr(160) || chr(5760) || chr(8192) || chr(8193) || chr(8194) || chr(8195) || chr(8196) || chr(8197) || chr(8198) || chr(8199) || chr(8200) || chr(8201) || chr(8202) || chr(8232) || chr(8233) || chr(8239) || chr(8287) || chr(12288) || chr(65279), '');
 $$;
 
-create unique index if not exists players_name_key_unique
-    on donut_game_private.players (donut_game_private.name_key(name));
+-- Names are unique inside a group only.
+drop index if exists donut_game_private.players_name_key_unique;
+
+alter table donut_game_private.players
+    add column if not exists icon smallint check (icon between 0 and 23);
+
 
 create or replace function donut_game_private.clean_name(p_name text)
 returns text
@@ -100,6 +143,21 @@ begin
 end;
 $$;
 
+create or replace function donut_game_private.name_in_group(p_group uuid, p_name text, p_except uuid)
+returns boolean
+language sql
+stable
+set search_path = ''
+as $$
+    select exists (
+        select 1 from donut_game_private.members as membership
+        join donut_game_private.players as other on other.id = membership.player_id
+        where membership.group_id = p_group and not membership.removed
+            and other.id is distinct from p_except
+            and donut_game_private.name_key(other.name) = donut_game_private.name_key(p_name)
+    );
+$$;
+
 create or replace function donut_game_private.game_register(p_token uuid, p_name text)
 returns void
 language plpgsql
@@ -114,8 +172,6 @@ begin
     insert into donut_game_private.players (token_hash, name)
     values (donut_game_private.token_hash(p_token), donut_game_private.clean_name(p_name))
     on conflict (token_hash) do nothing;
-exception when unique_violation then
-    raise exception 'name_taken' using errcode = '23505';
 end;
 $$;
 
@@ -133,7 +189,7 @@ declare
 begin
     return (select jsonb_build_object(
         'me', jsonb_build_object(
-            'id', player.id, 'name', player.name,
+            'id', player.id, 'name', player.name, 'icon', player.icon,
             'donuts', player.donuts, 'latkes', player.latkes
         ),
         'groups', coalesce((
@@ -148,11 +204,12 @@ begin
             from donut_game_private.members as membership
             join donut_game_private.groups as team on team.id = membership.group_id
             where membership.player_id = player.id and not membership.removed
+                and donut_game_private.can_access(p_token, team.id)
         ), '[]'::jsonb),
         'board', coalesce((
             select jsonb_agg(
                 jsonb_build_object(
-                    'id', competitor.id, 'name', competitor.name,
+                    'id', competitor.id, 'name', competitor.name, 'icon', competitor.icon,
                     'donuts', competitor.donuts, 'latkes', competitor.latkes
                 ) order by (competitor.donuts::bigint + competitor.latkes) desc,
                     competitor.name, competitor.id
@@ -160,6 +217,7 @@ begin
             from donut_game_private.members as membership
             join donut_game_private.players as competitor on competitor.id = membership.player_id
             where membership.group_id = p_group and not membership.removed
+            and donut_game_private.can_access(p_token, p_group)
             and exists (
                 select 1 from donut_game_private.members as access
                 where access.group_id = p_group and access.player_id = player.id and not access.removed
@@ -197,12 +255,38 @@ language plpgsql
 security definer
 set search_path = ''
 as $$
+declare
+    v_player uuid := donut_game_private.player_id(p_token);
+    v_name text := donut_game_private.clean_name(p_name);
 begin
-    update donut_game_private.players
-    set name = donut_game_private.clean_name(p_name)
-    where id = donut_game_private.player_id(p_token);
-exception when unique_violation then
-    raise exception 'name_taken' using errcode = '23505';
+    perform pg_catalog.pg_advisory_xact_lock(7423001);
+    if exists (
+        select 1 from donut_game_private.players
+        where id = v_player and donut_game_private.name_key(name) <> donut_game_private.name_key(v_name)
+    ) and exists (
+        select 1 from donut_game_private.members
+        where player_id = v_player and not removed
+            and donut_game_private.name_in_group(group_id, v_name, v_player)
+    ) then
+        raise exception 'name_taken' using errcode = '23505';
+    end if;
+    update donut_game_private.players set name = v_name where id = v_player;
+end;
+$$;
+
+create or replace function donut_game_private.game_set_icon(p_token uuid, p_icon integer)
+returns void
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+    v_player uuid := donut_game_private.player_id(p_token);
+begin
+    if p_icon is null or p_icon not between 0 and 23 then
+        raise exception 'invalid_icon' using errcode = '22023';
+    end if;
+    update donut_game_private.players set icon = p_icon where id = v_player;
 end;
 $$;
 
@@ -293,6 +377,7 @@ begin
     insert into donut_game_private.members (group_id, player_id)
     values (v_group, v_player)
     on conflict (group_id, player_id) do nothing;
+    perform donut_game_private.grant_device(p_token, v_group);
     return v_group;
 end;
 $$;
@@ -327,8 +412,14 @@ as $$
 declare
     v_group uuid := donut_game_private.invited_group_id(p_group);
 begin
-    return (select jsonb_build_object('id', id, 'name', name)
-        from donut_game_private.groups where id = v_group);
+    return (select jsonb_build_object('id', team.id, 'name', team.name, 'members', coalesce((
+            select jsonb_agg(jsonb_build_object('id', person.id, 'name', person.name, 'icon', person.icon)
+                order by person.name, person.id)
+            from donut_game_private.members as membership
+            join donut_game_private.players as person on person.id = membership.player_id
+            where membership.group_id = team.id and not membership.removed
+        ), '[]'::jsonb))
+        from donut_game_private.groups as team where team.id = v_group);
 end;
 $$;
 
@@ -342,15 +433,65 @@ declare
     v_player uuid := donut_game_private.player_id(p_token);
     v_group uuid := donut_game_private.invited_group_id(p_group);
 begin
-    insert into donut_game_private.members (group_id, player_id)
-    values (v_group, v_player)
-    on conflict (group_id, player_id) do nothing;
+    perform pg_catalog.pg_advisory_xact_lock(7423001);
+    if not exists (
+        select 1 from donut_game_private.members where group_id = v_group and player_id = v_player
+    ) then
+        if donut_game_private.name_in_group(
+            v_group, (select name from donut_game_private.players where id = v_player), v_player
+        ) then
+            raise exception 'name_taken' using errcode = '23505';
+        end if;
+        insert into donut_game_private.members (group_id, player_id) values (v_group, v_player);
+    end if;
     if exists (
         select 1 from donut_game_private.members
         where group_id = v_group and player_id = v_player and removed
     ) then
         raise exception 'removed_from_group' using errcode = '42501';
     end if;
+    perform donut_game_private.grant_device(p_token, v_group);
+end;
+$$;
+
+-- A first-time visitor: create the participant and join in one step.
+create or replace function donut_game_private.game_enter(p_token uuid, p_group text, p_name text, p_icon integer)
+returns void
+language plpgsql
+security definer
+set search_path = ''
+as $$
+begin
+    perform donut_game_private.game_register(p_token, p_name);
+    perform donut_game_private.game_set_icon(p_token, p_icon);
+    perform donut_game_private.game_join_group(p_token, p_group);
+end;
+$$;
+
+-- A browser that forgot its user continues as an existing member of the invited group.
+create or replace function donut_game_private.game_claim(p_token uuid, p_group text, p_member uuid)
+returns void
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+    v_group uuid := donut_game_private.invited_group_id(p_group);
+    v_hash bytea := donut_game_private.token_hash(p_token);
+begin
+    if p_token is null or exists (select 1 from donut_game_private.players where token_hash = v_hash)
+       or exists (select 1 from donut_game_private.devices where token_hash = v_hash and player_id <> p_member) then
+        raise exception 'invalid_claim' using errcode = '22023';
+    end if;
+    if not exists (
+        select 1 from donut_game_private.members
+        where group_id = v_group and player_id = p_member and not removed
+    ) then
+        raise exception 'member_not_found' using errcode = 'PT404';
+    end if;
+    insert into donut_game_private.devices (token_hash, group_id, player_id)
+    values (v_hash, v_group, p_member)
+    on conflict (token_hash, group_id) do nothing;
 end;
 $$;
 
@@ -375,7 +516,7 @@ begin
 
     update donut_game_private.groups
     set name = donut_game_private.clean_name(p_name), image = v_image
-    where id = p_group and owner_id = v_owner;
+    where id = p_group and owner_id = v_owner and donut_game_private.can_access(p_token, p_group);
 
     if not found then
         raise exception 'group_owner_required' using errcode = '42501';
@@ -402,7 +543,7 @@ begin
         return;
     end if;
 
-    if v_owner <> v_player then
+    if v_owner <> v_player or not donut_game_private.can_access(p_token, p_group) then
         raise exception 'group_owner_required' using errcode = '42501';
     end if;
 
@@ -424,7 +565,7 @@ declare
 begin
     if not exists (
         select 1 from donut_game_private.groups where id = p_group and owner_id = v_owner
-    ) then
+    ) or not donut_game_private.can_access(p_token, p_group) then
         raise exception 'group_owner_required' using errcode = '42501';
     end if;
 
@@ -475,6 +616,33 @@ security invoker
 set search_path = ''
 as $$
     select donut_game_private.game_rename(p_token, p_name);
+$$;
+
+create or replace function public.game_set_icon(p_token uuid, p_icon integer)
+returns void
+language sql
+security invoker
+set search_path = ''
+as $$
+    select donut_game_private.game_set_icon(p_token, p_icon);
+$$;
+
+create or replace function public.game_enter(p_token uuid, p_group text, p_name text, p_icon integer)
+returns void
+language sql
+security invoker
+set search_path = ''
+as $$
+    select donut_game_private.game_enter(p_token, p_group, p_name, p_icon);
+$$;
+
+create or replace function public.game_claim(p_token uuid, p_group text, p_member uuid)
+returns void
+language sql
+security invoker
+set search_path = ''
+as $$
+    select donut_game_private.game_claim(p_token, p_group, p_member);
 $$;
 
 create or replace function public.game_set_counts(p_token uuid, p_donuts bigint, p_latkes bigint)
@@ -555,6 +723,9 @@ grant usage on schema donut_game_private to anon, authenticated;
 
 revoke all on function
     public.game_register(uuid, text),
+    public.game_set_icon(uuid, integer),
+    public.game_enter(uuid, text, text, integer),
+    public.game_claim(uuid, text, uuid),
     public.game_state(uuid, uuid),
     public.game_poll(uuid, uuid),
     public.game_rename(uuid, text),
@@ -570,6 +741,9 @@ from public, anon, authenticated;
 
 grant execute on function
     public.game_register(uuid, text),
+    public.game_set_icon(uuid, integer),
+    public.game_enter(uuid, text, text, integer),
+    public.game_claim(uuid, text, uuid),
     public.game_state(uuid, uuid),
     public.game_poll(uuid, uuid),
     public.game_rename(uuid, text),
@@ -585,6 +759,9 @@ to anon, authenticated;
 
 grant execute on function
     donut_game_private.game_register(uuid, text),
+    donut_game_private.game_set_icon(uuid, integer),
+    donut_game_private.game_enter(uuid, text, text, integer),
+    donut_game_private.game_claim(uuid, text, uuid),
     donut_game_private.game_state(uuid, uuid),
     donut_game_private.game_poll(uuid, uuid),
     donut_game_private.game_rename(uuid, text),

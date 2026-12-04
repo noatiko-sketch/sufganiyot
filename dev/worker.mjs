@@ -61,14 +61,51 @@ async function readParameters(request) {
   }
 }
 
-const playerSelect = 'SELECT id, name, donuts, latkes FROM players WHERE token_hash = ?';
+const playerSelect = `SELECT id, name, icon, donuts, latkes FROM players WHERE id = coalesce(
+  (SELECT id FROM players WHERE token_hash = ?1),
+  (SELECT player_id FROM devices WHERE token_hash = ?1 LIMIT 1))`;
+
+// The original browser sees all of its groups; an added browser only the ones it opened by link.
+const access = (group) => `(EXISTS (SELECT 1 FROM players WHERE token_hash = ?1)
+  OR EXISTS (SELECT 1 FROM devices WHERE token_hash = ?1 AND group_id = ${group}))`;
+
+const stripped = (name) => name.replace(/\s/g, '');
+
+async function nameInGroup(db, group, name, except) {
+  return Boolean(await db.prepare(`
+    SELECT 1 FROM members AS m JOIN players AS p ON p.id = m.player_id
+    WHERE m.group_id = ? AND m.removed = 0 AND p.id IS NOT ? AND p.name_key = ?
+  `).bind(group, except, stripped(name)).first());
+}
+
+function validIcon(value) {
+  if (!Number.isInteger(value) || value < 0 || value > 23) throw new GameError('invalid_icon');
+  return value;
+}
+
+async function grantDevice(db, hash, group) {
+  await db.prepare(`
+    INSERT INTO devices (token_hash, group_id, player_id)
+    SELECT token_hash, ?, player_id FROM devices WHERE token_hash = ? LIMIT 1
+    ON CONFLICT(token_hash, group_id) DO NOTHING
+  `).bind(group, hash).run();
+}
+
+async function requireAccess(db, player, group) {
+  const allowed = await db.prepare(`SELECT ${access('?2')} AS ok`).bind(player.hash, group).first();
+  if (!allowed.ok) throw new GameError('group_owner_required', 403);
+}
 
 const gameMethods = {
   async game_invite_info(db, params) {
     const id = identifier(params.p_group, 'group_not_found');
     const group = await db.prepare('SELECT id, name FROM groups WHERE id = ?').bind(id).first();
     if (!group) throw new GameError('group_not_found', 404);
-    return group;
+    const members = await db.prepare(`
+      SELECT p.id, p.name, p.icon FROM members AS m JOIN players AS p ON p.id = m.player_id
+      WHERE m.group_id = ? AND m.removed = 0 ORDER BY p.name, p.id
+    `).bind(id).all();
+    return { ...group, members: members.results };
   },
 
   async game_register(db, hash, params) {
@@ -79,6 +116,40 @@ const gameMethods = {
     return null;
   },
 
+  async game_enter(db, hash, params) {
+    const group = identifier(params.p_group, 'group_not_found');
+    const name = cleanName(params.p_name);
+    const icon = validIcon(params.p_icon);
+    if (!await db.prepare('SELECT 1 FROM groups WHERE id = ?').bind(group).first()) {
+      throw new GameError('group_not_found', 404);
+    }
+    const player = await db.prepare(playerSelect).bind(hash).first();
+    if (await nameInGroup(db, group, name, player?.id ?? null)) throw new GameError('name_taken', 409);
+    await gameMethods.game_register(db, hash, params);
+    const created = await db.prepare(playerSelect).bind(hash).first();
+    await gameMethods.game_set_icon(db, created, { p_icon: icon });
+    return gameMethods.game_join_group(db, { ...created, hash }, params);
+  },
+
+  async game_claim(db, hash, params) {
+    const group = identifier(params.p_group, 'group_not_found');
+    const member = identifier(params.p_member);
+    if (await db.prepare('SELECT 1 FROM players WHERE token_hash = ?').bind(hash).first()
+      || await db.prepare('SELECT 1 FROM devices WHERE token_hash = ? AND player_id <> ?').bind(hash, member).first()) {
+      throw new GameError('invalid_claim');
+    }
+    if (!await db.prepare('SELECT 1 FROM members WHERE group_id = ? AND player_id = ? AND removed = 0')
+      .bind(group, member).first()) throw new GameError('member_not_found', 404);
+    await db.prepare(`INSERT INTO devices (token_hash, group_id, player_id) VALUES (?, ?, ?)
+      ON CONFLICT(token_hash, group_id) DO NOTHING`).bind(hash, group, member).run();
+    return null;
+  },
+
+  async game_set_icon(db, player, params) {
+    await db.prepare('UPDATE players SET icon = ? WHERE id = ?').bind(validIcon(params.p_icon), player.id).run();
+    return null;
+  },
+
   async game_state(db, hash, params, includeImages = true) {
     const groupId = params.p_group == null ? null : identifier(params.p_group, 'group_not_found');
     const imageField = includeImages ? 'g.image, ' : '';
@@ -86,22 +157,22 @@ const gameMethods = {
       db.prepare(playerSelect).bind(hash),
       db.prepare(`
         SELECT g.id, g.name, ${imageField}g.owner_id = p.id AS owner
-        FROM players AS p
+        FROM (${playerSelect}) AS p
         JOIN members AS m ON m.player_id = p.id AND m.removed = 0
         JOIN groups AS g ON g.id = m.group_id
-        WHERE p.token_hash = ?
+        WHERE ${access('g.id')}
         ORDER BY g.name, g.id
       `).bind(hash),
       db.prepare(`
-        SELECT p.id, p.name, p.donuts, p.latkes
+        SELECT p.id, p.name, p.icon, p.donuts, p.latkes
         FROM members AS m JOIN players AS p ON p.id = m.player_id
-        WHERE m.group_id = ? AND m.removed = 0 AND EXISTS (
-          SELECT 1 FROM members AS access
-          JOIN players AS caller ON caller.id = access.player_id
-          WHERE caller.token_hash = ? AND access.group_id = m.group_id AND access.removed = 0
+        WHERE m.group_id = ?2 AND m.removed = 0 AND ${access('?2')} AND EXISTS (
+          SELECT 1 FROM members AS joined
+          JOIN (${playerSelect}) AS caller ON caller.id = joined.player_id
+          WHERE joined.group_id = m.group_id AND joined.removed = 0
         )
         ORDER BY (p.donuts + p.latkes) DESC, p.name, p.id
-      `).bind(groupId, hash),
+      `).bind(hash, groupId),
     ]);
     const me = profile.results[0];
     if (!me) throw new GameError('player_not_found', 401);
@@ -117,8 +188,15 @@ const gameMethods = {
   },
 
   async game_rename(db, player, params) {
+    const name = cleanName(params.p_name);
+    if (stripped(name) !== stripped(player.name)) {
+      const teams = await db.prepare('SELECT group_id FROM members WHERE player_id = ? AND removed = 0').bind(player.id).all();
+      for (const { group_id: group } of teams.results) {
+        if (await nameInGroup(db, group, name, player.id)) throw new GameError('name_taken', 409);
+      }
+    }
     await db.prepare('UPDATE players SET name = ?, name_key = ? WHERE id = ?')
-      .bind(cleanName(params.p_name), cleanName(params.p_name).replace(/\s/g, ''), player.id).run();
+      .bind(name, stripped(name), player.id).run();
     return null;
   },
 
@@ -173,11 +251,18 @@ const gameMethods = {
       db.prepare('SELECT id FROM groups WHERE id = ? AND owner_id = ?').bind(id, player.id),
     ]);
     if (!owned.results[0]) throw new GameError('group_id_conflict', 409);
+    await grantDevice(db, player.hash, id);
     return id;
   },
 
   async game_join_group(db, player, params) {
     const groupId = identifier(params.p_group, 'group_not_found');
+    const existing = await db.prepare('SELECT 1 FROM members WHERE group_id = ? AND player_id = ?')
+      .bind(groupId, player.id).first();
+    if (!existing) {
+      const current = await db.prepare('SELECT name FROM players WHERE id = ?').bind(player.id).first();
+      if (await nameInGroup(db, groupId, current.name, player.id)) throw new GameError('name_taken', 409);
+    }
     const [, membership] = await db.batch([
       db.prepare(`
         INSERT INTO members (group_id, player_id)
@@ -190,6 +275,7 @@ const gameMethods = {
     const member = membership.results[0];
     if (!member) throw new GameError('group_not_found', 404);
     if (member.removed) throw new GameError('removed_from_group', 403);
+    await grantDevice(db, player.hash, groupId);
     return null;
   },
 
@@ -199,6 +285,7 @@ const gameMethods = {
     if (image !== null && (typeof image !== 'string' || image.length > 270000 || !safePhoto.test(image))) {
       throw new GameError('invalid_image');
     }
+    await requireAccess(db, player, groupId);
     const updated = await db.prepare('UPDATE groups SET name = ?, image = ? WHERE id = ? AND owner_id = ? RETURNING id')
       .bind(cleanName(params.p_name), image, groupId, player.id).first();
     if (!updated) throw new GameError('group_owner_required', 403);
@@ -207,6 +294,7 @@ const gameMethods = {
 
   async game_delete_group(db, player, params) {
     const id = identifier(params.p_group, 'group_not_found');
+    if (await db.prepare('SELECT 1 FROM groups WHERE id = ?').bind(id).first()) await requireAccess(db, player, id);
     const [, deleted, remaining] = await db.batch([
       db.prepare('DELETE FROM members WHERE group_id IN (SELECT id FROM groups WHERE id = ? AND owner_id = ?)')
         .bind(id, player.id),
@@ -222,6 +310,7 @@ const gameMethods = {
     const memberId = identifier(params.p_member);
     const owner = await db.prepare('SELECT owner_id FROM groups WHERE id = ?').bind(groupId).first();
     if (owner?.owner_id !== player.id) throw new GameError('group_owner_required', 403);
+    await requireAccess(db, player, groupId);
     if (player.id === memberId) throw new GameError('cannot_remove_owner');
     await db.prepare('UPDATE members SET removed = 1 WHERE group_id = ? AND player_id = ?')
       .bind(groupId, memberId).run();
@@ -242,12 +331,12 @@ export async function handleApi(request, env) {
     const { DB: db } = env;
     if (method === 'game_invite_info') return reply(await gameMethods[method](db, params));
     const hash = await tokenHash(params.p_token);
-    if (method === 'game_register' || method === 'game_state' || method === 'game_poll') {
+    if (['game_register', 'game_enter', 'game_claim', 'game_state', 'game_poll'].includes(method)) {
       return reply(await gameMethods[method](db, hash, params));
     }
     const player = await db.prepare(playerSelect).bind(hash).first();
     if (!player) throw new GameError('player_not_found', 401);
-    return reply(await gameMethods[method](db, player, params));
+    return reply(await gameMethods[method](db, { ...player, hash }, params));
   } catch (error) {
     if (String(error.message).includes('UNIQUE constraint failed: players.name_key')) {
       return reply({ message: 'name_taken' }, 409);

@@ -21,7 +21,8 @@ const assets = new Map([
   ['/assets/donut-avatars.png', ['assets/donut-avatars.png', 'image/png']],
   ['/assets/sufganiyah.webp', ['assets/sufganiyah.webp', 'image/webp']],
   ['/assets/levivot.webp', ['assets/levivot.webp', 'image/webp']],
-  ['/assets/share.jpg', ['assets/share.jpg', 'image/jpeg']]
+  ['/assets/share.jpg', ['assets/share.jpg', 'image/jpeg']],
+  ['/assets/donuts12.webp', ['assets/donuts12.webp', 'image/webp']]
 ]);
 
 function withTransaction(database, callback) {

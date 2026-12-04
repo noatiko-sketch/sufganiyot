@@ -1,7 +1,8 @@
 import { restorePreviewProfile } from "./profile-transfer.js";
 import { createApi } from './api.js?v=9';
+import { track } from './analytics.js?v=1';
 import { service } from './config.js';
-import { createDialogs, iconOf, inviteField, inviteMessage, paintIcon, shareInvite } from './dialogs.js?v=15';
+import { createDialogs, iconOf, inviteField, inviteMessage, paintIcon, shareInvite } from './dialogs.js?v=16';
 
 await restorePreviewProfile();
 const api = createApi(service);
@@ -31,6 +32,11 @@ let displayedGroupId = null;
 let headerInviteAttempt = 0;
 let displayedRows = '';
 let queue = Promise.resolve();
+track('page_view', {
+  group: idPattern.test(invite ?? '') ? invite : null,
+  invited: invite !== null,
+  returning: localStorage.getItem(playerKey) !== null
+});
 let changesPending = 0;
 const pending = { donuts: 0, latkes: 0 };
 
@@ -315,8 +321,11 @@ async function openOnboarding({ warning, current } = {}) {
     return;
   }
   try {
-    dialogs.onboarding({ group: await api.inviteInfo(invite), warning, current });
+    const info = await api.inviteInfo(invite);
+    track('invite_view', { group: info.id, members: info.members?.length ?? 0 });
+    dialogs.onboarding({ group: info, warning, current });
   } catch (error) {
+    track('action_fail', { action: 'invite', code: error.code });
     if (error.code === 'group_not_found') {
       clearInvite();
       dialogs.onboarding({ warning: message(error) });
@@ -337,6 +346,7 @@ async function joinGroup(id, name) {
   }
   if (name === undefined) await api.joinGroup(ownToken, id);
   else await api.joinAs(ownToken, id, name);
+  track('group_joined', { group: id, mode: name === undefined ? 'auto' : 'new_name' });
   await refresh(id);
   clearInvite();
   notice();
@@ -353,6 +363,7 @@ const dialogs = createDialogs({
     await api.rename(token, name);
     await api.setIcon(token, icon);
     await api.createGroup(token, group.name, group.id);
+    track('group_created', { group: group.id, first: true });
     clearInvite();
     await refresh(group.id);
     notice();
@@ -365,6 +376,7 @@ const dialogs = createDialogs({
         // so the other groups of this browser stay as they are.
         const next = crypto.randomUUID();
         await api.claim(next, group, member.id);
+        track('group_joined', { group, mode: 'existing_name' });
         if (known) {
           saveClaim(group, next);
         } else {
@@ -380,6 +392,7 @@ const dialogs = createDialogs({
         await refresh(group);
       } else {
         await api.enter(ownToken, group, name, icon);
+        track('group_joined', { group, mode: 'new_name' });
         localStorage.setItem(playerKey, ownToken);
         await refresh(group);
         clearInvite();
@@ -387,6 +400,7 @@ const dialogs = createDialogs({
       notice();
     } catch (error) {
       if (!isUnavailableInvite(error)) throw error;
+      track('action_fail', { action: 'join', code: error.code });
       clearInvite();
       if (!snapshot.me) {
         dialogs.onboarding({ warning: message(error) });
@@ -400,6 +414,7 @@ const dialogs = createDialogs({
     if (activeGroupId) await api.renameInGroup(token, activeGroupId, name);
     else await api.rename(token, name);
     await api.setIcon(token, icon);
+    track('profile_save', { group: activeGroupId });
     await refresh();
   }),
   switchProfile: (member, icon) => serialized(async () => {
@@ -408,6 +423,7 @@ const dialogs = createDialogs({
     const next = crypto.randomUUID();
     await api.claim(next, group, member.id);
     saveClaim(group, next);
+    track('profile_switch', { group });
     if (icon !== iconOf(member)) await api.setIcon(next, icon);
     await refresh(group);
     notice();
@@ -417,6 +433,7 @@ const dialogs = createDialogs({
   changeCount,
   createGroup: (name, groupId) => serialized(async () => {
     const id = await api.createGroup(ownToken, name, groupId);
+    track('group_created', { group: id, first: false });
     await refresh(id);
     notice();
   })
@@ -447,8 +464,10 @@ function changeCount(food, delta) {
   return serialized(async () => {
     try {
       setPersonalTotals(delta > 0 ? await api.increment(token, food, action) : await takeOne(food));
+      track(delta > 0 ? 'count_add' : 'count_remove', { group: activeGroupId, food });
       return true;
-    } catch {
+    } catch (error) {
+      track('action_fail', { action: 'count', code: error.code });
       notice('החיבור נקטע לפני שקיבלנו אישור שהלחיצה נשמרה.');
       return false;
     } finally {
@@ -462,6 +481,7 @@ function changeCount(food, delta) {
 // Without a loaded profile both header buttons retry loading.
 for (const [id, open] of [['profile', 'profile'], ['new-group', 'createGroup']]) {
   els[id].addEventListener('click', () => {
+    if (id === 'new-group') track('new_group_click');
     if (snapshot.me) dialogs[open]();
     else void start();
   });
@@ -471,7 +491,9 @@ els['share-group'].addEventListener('click', async () => {
   if (!group) return;
   const attempt = ++headerInviteAttempt;
   const message = inviteMessage(group.name, inviteUrl(group.id));
-  await shareInvite(message, headerInvite, els['header-invite-status'], () => attempt === headerInviteAttempt);
+  track('share_click', { group: group.id });
+  await shareInvite(message, headerInvite, els['header-invite-status'], () => attempt === headerInviteAttempt,
+    (method) => track('share_result', { group: group.id, method }));
 });
 els['empty-action'].addEventListener('click', () => dialogs.createGroup());
 paintIcon(els['add-donut-art'], 0);
@@ -505,6 +527,7 @@ async function start() {
         await joinGroup(invite);
       } catch (error) {
         if (error.code === 'player_not_found') throw error;
+        track('action_fail', { action: 'auto_join', code: error.code });
         if (error.code === 'name_taken') {
           // The remembered name already belongs to someone in this group.
           await refresh();
@@ -525,6 +548,7 @@ async function start() {
       token = ownToken;
       await openOnboarding();
     } else {
+      track('action_fail', { action: 'load', code: error.code });
       notice('לא הצלחנו לטעון את הספירה. אפשר לנסות שוב דרך כפתור הפרופיל.');
     }
   }
@@ -544,5 +568,6 @@ async function poll({ refreshWithoutGroup = false } = {}) {
   }
 }
 document.addEventListener('visibilitychange', () => void poll({ refreshWithoutGroup: true }));
+document.querySelector('.wordmark a')?.addEventListener('click', () => track('instagram_click'));
 setInterval(poll, 10000 + Math.floor(Math.random() * 4001));
 void start();

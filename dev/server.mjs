@@ -17,6 +17,7 @@ const assets = new Map([
   ['/api.js', ['api.js', 'text/javascript; charset=utf-8']],
   ['/config.js', ['dev/config.js', 'text/javascript; charset=utf-8']],
   ['/profile-transfer.js', ['profile-transfer.js', 'text/javascript; charset=utf-8']],
+  ['/analytics.js', ['analytics.js', 'text/javascript; charset=utf-8']],
   ['/dialogs.js', ['dialogs.js', 'text/javascript; charset=utf-8']],
   ['/assets/donut-avatars.png', ['assets/donut-avatars.png', 'image/png']],
   ['/assets/sufganiyah.webp', ['assets/sufganiyah.webp', 'image/webp']],

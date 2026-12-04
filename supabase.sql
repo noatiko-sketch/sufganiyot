@@ -863,3 +863,98 @@ to anon, authenticated;
 
 notify pgrst, 'reload schema';
 commit;
+
+-- Usage analytics: creation times and anonymous events. Safe to run again.
+begin;
+
+-- Added without a default first, so rows that already exist keep an unknown (null) time.
+alter table donut_game_private.players add column if not exists created_at timestamptz;
+alter table donut_game_private.groups add column if not exists created_at timestamptz;
+alter table donut_game_private.members add column if not exists created_at timestamptz;
+alter table donut_game_private.actions add column if not exists created_at timestamptz;
+alter table donut_game_private.devices add column if not exists created_at timestamptz;
+alter table donut_game_private.players alter column created_at set default now();
+alter table donut_game_private.groups alter column created_at set default now();
+alter table donut_game_private.members alter column created_at set default now();
+alter table donut_game_private.actions alter column created_at set default now();
+alter table donut_game_private.devices alter column created_at set default now();
+
+create table if not exists donut_game_private.events (
+    id bigint generated always as identity primary key,
+    at timestamptz not null default now(),
+    device uuid not null,
+    session uuid not null,
+    name text not null,
+    group_id uuid,
+    source text,
+    medium text,
+    campaign text,
+    referrer text,
+    browser text,
+    os text,
+    new_device boolean not null default false,
+    internal boolean not null default false,
+    props jsonb not null default '{}'::jsonb
+);
+create index if not exists donut_game_events_by_time on donut_game_private.events (at);
+create index if not exists donut_game_events_by_device on donut_game_private.events (device, at);
+alter table donut_game_private.events enable row level security;
+revoke all on donut_game_private.events from public, anon, authenticated;
+
+-- Invalid input is dropped silently: tracking must never disturb the game.
+create or replace function donut_game_private.game_track(p_context jsonb, p_events jsonb)
+returns void
+language plpgsql
+security definer
+set search_path = ''
+as $$
+declare
+    v_uuid constant text := '^[0-9a-fA-F]{8}-([0-9a-fA-F]{4}-){3}[0-9a-fA-F]{12}$';
+    v_device uuid;
+begin
+    if coalesce(p_context ->> 'device', '') !~ v_uuid
+        or coalesce(p_context ->> 'session', '') !~ v_uuid
+        or coalesce(pg_catalog.jsonb_typeof(p_events), '') <> 'array' then
+        return;
+    end if;
+    if pg_catalog.jsonb_array_length(p_events) > 30 then
+        return;
+    end if;
+    v_device := (p_context ->> 'device')::uuid;
+    if (select count(*) from donut_game_private.events
+        where device = v_device and at > now() - interval '1 hour') >= 1000 then
+        return;
+    end if;
+
+    insert into donut_game_private.events
+        (device, session, name, group_id, source, medium, campaign, referrer, browser, os, new_device, internal, props)
+    select v_device, (p_context ->> 'session')::uuid, e ->> 'name',
+        case when e ->> 'group' ~ v_uuid then (e ->> 'group')::uuid end,
+        pg_catalog.left(p_context ->> 'source', 64), pg_catalog.left(p_context ->> 'medium', 64),
+        pg_catalog.left(p_context ->> 'campaign', 64), pg_catalog.left(p_context ->> 'referrer', 128),
+        pg_catalog.left(p_context ->> 'browser', 16), pg_catalog.left(p_context ->> 'os', 16),
+        coalesce(p_context ->> 'new_device' = 'true', false),
+        coalesce(p_context ->> 'internal' = 'true', false),
+        case when pg_catalog.jsonb_typeof(e -> 'props') = 'object'
+            and pg_catalog.length((e -> 'props')::text) <= 500 then e -> 'props' else '{}'::jsonb end
+    from pg_catalog.jsonb_array_elements(p_events) as e
+    where e ->> 'name' ~ '^[a-z_]{1,32}$';
+end;
+$$;
+
+create or replace function public.game_track(p_context jsonb, p_events jsonb)
+returns void
+language sql
+security invoker
+set search_path = ''
+as $$
+    select donut_game_private.game_track(p_context, p_events);
+$$;
+
+revoke all on function donut_game_private.game_track(jsonb, jsonb), public.game_track(jsonb, jsonb)
+    from public, anon, authenticated;
+grant execute on function donut_game_private.game_track(jsonb, jsonb), public.game_track(jsonb, jsonb)
+    to anon, authenticated;
+
+notify pgrst, 'reload schema';
+commit;

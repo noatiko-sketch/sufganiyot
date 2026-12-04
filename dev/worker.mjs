@@ -354,6 +354,8 @@ export async function handleApi(request, env) {
     status,
     headers: { 'Cache-Control': 'no-store', 'X-Content-Type-Options': 'nosniff' },
   });
+  // Usage events are stored only in Supabase; the local server accepts and drops them.
+  if (method === 'game_track') return reply(null);
   if (!Object.hasOwn(gameMethods, method)) return reply({ message: 'method_not_found' }, 404);
   if (request.method !== 'POST') return reply({ message: 'method_not_allowed' }, 405);
   try {

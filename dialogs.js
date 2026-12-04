@@ -1,3 +1,5 @@
+import { track } from './analytics.js?v=1';
+
 export const iconCount = 24;
 // Both sheets are 4 × 3 grids: icons 0–11 are donuts, 12–23 are latkes.
 export function paintIcon(node, index) {
@@ -69,6 +71,7 @@ async function runAction(control, status, action) {
   try {
     await action();
   } catch (error) {
+    track('action_fail', { action: 'form', code: error?.code || (error?.publicMessage ? 'empty_name' : 'unknown') });
     status.dataset.tone = 'error';
     status.textContent = error?.publicMessage || errorMessages.get(error?.code) || 'הפעולה לא הושלמה. אפשר לנסות שוב.';
   } finally {
@@ -181,8 +184,11 @@ function showToast(text, duration = 1000) {
   }, duration);
 }
 
-async function copyInvite(message, field, status, isCurrent) {
-  const copied = () => showToast('הקישור הועתק.');
+async function copyInvite(message, field, status, isCurrent, report) {
+  const copied = () => {
+    report('copied');
+    showToast('הקישור הועתק.');
+  };
   delete status.dataset.tone;
   status.textContent = '';
   try {
@@ -205,22 +211,24 @@ async function copyInvite(message, field, status, isCurrent) {
     } catch {
       // Clipboard access varies with browser permissions and preview contexts.
     }
+    report('manual');
     status.dataset.tone = 'info';
     status.textContent = 'אפשר להעתיק את הקישור מהשדה.';
   }
 }
 
 // Opens the native share sheet, and copies the invitation where that is not possible.
-export async function shareInvite(message, field, status, isCurrent) {
+export async function shareInvite(message, field, status, isCurrent, report = () => {}) {
   if (navigator.share) {
     try {
       await navigator.share({ text: message });
+      report('native');
       return;
     } catch (error) {
-      if (error?.name === 'AbortError') return;
+      if (error?.name === 'AbortError') return report('cancelled');
     }
   }
-  if (isCurrent()) await copyInvite(message, field, status, isCurrent);
+  if (isCurrent()) await copyInvite(message, field, status, isCurrent, report);
 }
 
 function fillDonutRain(screen, rain) {
@@ -343,6 +351,7 @@ export function createDialogs(handlers) {
   // First visit without an invitation: the only way forward is a new group.
   function onboarding({ group, warning, current } = {}) {
     if (group) return pickName({ group, warning, current });
+    track('onboarding_view');
     const body = showScreen('onboarding', 'sufganyot');
     const status = statusLine();
     warn(status, warning);
@@ -352,6 +361,7 @@ export function createDialogs(handlers) {
   }
 
   function newGroup(name = '') {
+    track('group_form_view', { first: true });
     const body = showScreen('create', 'יצירת קבוצה חדשה', { back: () => onboarding() });
     const form = element('form');
     const input = nameField(name);
@@ -359,6 +369,7 @@ export function createDialogs(handlers) {
     form.append(field('שם הקבוצה', input));
     formAction(form, 'המשך', statusLine(), async () => {
       const groupName = nameValue(input);
+      track('group_name_submit', { group: groupId });
       pickName({ newGroup: { id: groupId, name: groupName } });
     });
     body.append(form);
@@ -370,6 +381,9 @@ export function createDialogs(handlers) {
     const body = showScreen(group ? 'onboarding' : 'create', 'בחר שם', {
       back: created ? () => newGroup(created.name) : undefined
     });
+    const target = group?.id ?? created?.id;
+    const flow = created ? 'create' : 'invite';
+    track('name_view', { group: target, flow });
     const groupName = group?.name ?? created?.name;
     if (groupName) body.append(element('p', 'flow-group', `קבוצת ${groupName}`));
     const form = element('form');
@@ -424,10 +438,13 @@ export function createDialogs(handlers) {
     }
 
     input.addEventListener('input', update);
+    input.addEventListener('input', () => track('name_typing', { group: target, flow }), { once: true });
+    picker.node.addEventListener('click', () => track('icon_pick', { group: target, flow }), { once: true });
     input.addEventListener('focus', update);
     form.append(input, list, hint, picker.node);
     formAction(form, created ? 'יצירת קבוצה' : 'הצטרפות לקבוצה', status, async () => {
       const name = nameValue(input);
+      track('name_submit', { group: target, flow });
       if (created) {
         await handlers.createProfileAndGroup(name, picker.value, created);
       } else {
@@ -444,6 +461,7 @@ export function createDialogs(handlers) {
 
   function profile() {
     const { me, board } = handlers.getState();
+    track('profile_open');
     const others = board.filter((member) => member.id !== me.id);
     const body = show('הפרופיל שלי');
     const nameForm = element('form');
@@ -523,6 +541,7 @@ export function createDialogs(handlers) {
 
   // Plus and minus for one food of my own count. Every tap is saved right away.
   function countStepper(food) {
+    track('stepper_open', { food });
     const donut = food === 'donuts';
     const body = show(donut ? 'סופגניות' : 'לביבות');
     const one = donut ? 'סופגנייה' : 'לביבה';
@@ -557,6 +576,7 @@ export function createDialogs(handlers) {
   }
 
   function createGroup() {
+    track('group_form_view', { first: false });
     const body = showScreen('create', 'יצירת קבוצה חדשה', { back: close });
     const form = element('form');
     const input = nameField();

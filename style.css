@@ -96,6 +96,24 @@ h1, h2, h3 {
   background: #20181380;
 }
 
+.app-dialog.settings-drawer {
+  inset: 0 0 0 auto;
+  margin: 0;
+  inline-size: min(320px, calc(100% - 36px));
+  block-size: 100%;
+  max-block-size: 100%;
+  border-radius: 24px 0 0 24px;
+}
+
+.settings-drawer .dialog-header {
+  padding-block-start: max(12px, env(safe-area-inset-top));
+}
+
+.settings-navigation {
+  display: grid;
+  gap: 12px;
+}
+
 .dialog-header {
   position: sticky;
   inset-block-start: 0;
@@ -694,15 +712,11 @@ button.rank-name {
   flex: none;
   inline-size: 20px;
   aspect-ratio: 1;
-  border-radius: 43% 57% 48% 52% / 56% 44% 56% 44%;
-  background: var(--yellow);
-  border: 2px solid #a05b28;
+  background: url("./assets/levivah.webp?v=3") center / contain no-repeat;
 }
 
 .food-button .latke-mark {
-  inline-size: 43px;
-  margin-block: 1px;
-  border-width: 3px;
+  inline-size: 45px;
 }
 
 .food-button:active:not(:disabled) img {

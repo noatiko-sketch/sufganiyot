@@ -56,9 +56,10 @@ export function createApi({ url, key, rpcBase } = {}) {
   return {
     register: (token, name) => rpc('game_register', { p_token: token, p_name: name }),
     state: (token, group = null) => rpc('game_state', { p_token: token, p_group: group }),
+    poll: (token, group = null) => rpc('game_poll', { p_token: token, p_group: group }),
     rename: (token, name) => rpc('game_rename', { p_token: token, p_name: name }),
     setCounts: (token, donuts, latkes) => rpc('game_set_counts', {
-      p_token: token, p_donuts: donuts, p_latkes: latkes
+      p_token: token, p_donuts: donuts ?? null, p_latkes: latkes ?? null
     }),
     async increment(token, food, actionId = crypto.randomUUID()) {
       const parameters = { p_token: token, p_food: food, p_action: actionId };

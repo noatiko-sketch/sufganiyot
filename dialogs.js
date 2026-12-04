@@ -161,9 +161,10 @@ export async function copyInvite(input, status, isCurrent) {
   } catch {
     if (!isCurrent()) return;
     input.hidden = false;
-    input.focus();
-    input.select();
     try {
+      input.focus();
+      input.select();
+      input.setSelectionRange(0, input.value.length);
       if (document.execCommand?.('copy')) {
         status.textContent = 'הקישור הועתק.';
         return;
@@ -218,8 +219,9 @@ export function createDialogs(handlers) {
     return body;
   }
 
-  function show(title, { back } = {}) {
+  function show(title, { back, drawer = false } = {}) {
     if (!dialog.open) initialFocus = document.activeElement;
+    dialog.classList.toggle('settings-drawer', drawer);
     const header = element('header', 'dialog-header');
     const heading = element('h2', '', title);
     heading.id = 'app-dialog-title';
@@ -256,13 +258,26 @@ export function createDialogs(handlers) {
     body.append(form);
   }
 
-  function settings(state = handlers.getState()) {
-    const body = show('הגדרות');
+  function settings() {
+    const body = show('הגדרות', { drawer: true });
+    const navigation = element('nav', 'settings-navigation');
+    navigation.setAttribute('aria-label', 'הגדרות');
+    navigation.append(
+      button('הפרופיל שלי', profileSettings, 'dialog-group'),
+      button('הקבוצות שלי', groupSettings, 'dialog-group'),
+      button('ניהול קבוצות', managedSettings, 'dialog-group')
+    );
+    body.append(navigation);
+  }
+
+  function profileSettings() {
+    const { me } = handlers.getState();
+    const body = show('הפרופיל שלי', { back: settings });
     const nameForm = element('form');
-    const input = nameField(state.me.name);
+    const input = nameField(me.name);
     input.autocomplete = 'nickname';
     const profile = element('div', 'dialog-profile');
-    profile.append(handlers.participantAvatar(state.me.id, 'dialog-avatar'), field('השם שלי', input));
+    profile.append(handlers.participantAvatar(me.id, 'dialog-avatar'), field('השם שלי', input));
     nameForm.append(profile);
     const nameStatus = statusLine();
     formAction(nameForm, 'שמירת שם', nameStatus, async () => {
@@ -270,36 +285,47 @@ export function createDialogs(handlers) {
       nameStatus.textContent = 'השם נשמר.';
     });
     body.append(nameForm);
+  }
 
-    const groups = section('הקבוצות שלי');
+  function groupSettings() {
+    const state = handlers.getState();
+    const body = show('הקבוצות שלי', { back: settings });
     const groupStatus = statusLine();
+    let choosing = false;
     for (const group of state.groups) {
       const control = groupButton(group, () => {
+        if (choosing) return;
         void runAction(control, groupStatus, async () => {
-          await handlers.selectGroup(group.id);
-          if (body.isConnected && dialog.open) close();
+          choosing = true;
+          try {
+            await handlers.selectGroup(group.id);
+            if (body.isConnected && dialog.open) close();
+          } finally {
+            choosing = false;
+          }
         });
       });
       if (group.id === state.activeGroupId) control.setAttribute('aria-current', 'true');
-      groups.append(control);
+      body.append(control);
     }
-    if (!state.groups.length) groups.append(element('p', '', 'עדיין לא הצטרפת לקבוצה.'));
-    groups.append(groupStatus);
-    body.append(groups);
+    if (!state.groups.length) body.append(element('p', '', 'עדיין לא הצטרפת לקבוצה.'));
+    body.append(groupStatus);
+  }
 
-    const managed = section('ניהול קבוצות');
+  function managedSettings() {
+    const { groups } = handlers.getState();
+    const body = show('ניהול קבוצות', { back: settings });
     const managedStatus = statusLine();
-    for (const group of state.groups.filter((item) => item.owner)) {
+    for (const group of groups.filter((item) => item.owner)) {
       const control = groupButton(group, () => {
         void runAction(control, managedStatus, async () => {
           const data = await handlers.getGroup(group.id);
           if (body.isConnected && dialog.open) manageGroup(data);
         });
       });
-      managed.append(control);
+      body.append(control);
     }
-    managed.append(button('יצירת קבוצה חדשה', () => createGroup(true), 'primary'), managedStatus);
-    body.append(managed);
+    body.append(button('יצירת קבוצה חדשה', () => createGroup(managedSettings), 'primary'), managedStatus);
   }
 
   function editCounts(me) {
@@ -310,18 +336,25 @@ export function createDialogs(handlers) {
     const status = statusLine();
     form.append(field('סופגניות', donuts), field('לביבות', latkes));
     formAction(form, 'שמירה', status, async () => {
-      await handlers.editCounts({ donuts: countValue(donuts), latkes: countValue(latkes) });
+      const nextDonuts = countValue(donuts);
+      const nextLatkes = countValue(latkes);
+      if (nextDonuts !== me.donuts || nextLatkes !== me.latkes) {
+        await handlers.editCounts({
+          donuts: nextDonuts === me.donuts ? null : nextDonuts,
+          latkes: nextLatkes === me.latkes ? null : nextLatkes
+        });
+      }
       if (body.isConnected && dialog.open) close();
     });
     body.append(form);
     donuts.focus();
   }
 
-  function createGroup(fromSettings = false) {
+  function createGroup(returnTo) {
     const body = showScreen('create', 'יצירת קבוצה חדשה', {
       back: () => {
         close();
-        if (fromSettings) settings();
+        if (returnTo) returnTo();
       }
     });
     const form = element('form');
@@ -340,7 +373,7 @@ export function createDialogs(handlers) {
   }
 
   function manageGroup({ group, members }) {
-    const body = show('ניהול הקבוצה', { back: () => settings() });
+    const body = show('ניהול הקבוצה', { back: managedSettings });
     const form = element('form');
     const input = nameField(group.name);
     const imageInput = element('input');

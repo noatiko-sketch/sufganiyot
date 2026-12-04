@@ -1,7 +1,7 @@
 import { restorePreviewProfile } from "./profile-transfer.js";
-import { createApi } from './api.js';
+import { createApi } from './api.js?v=3';
 import { service } from './config.js';
-import { copyInvite, createDialogs } from './dialogs.js?v=2';
+import { copyInvite, createDialogs } from './dialogs.js?v=3';
 
 await restorePreviewProfile();
 const api = createApi(service);
@@ -13,10 +13,12 @@ const els = Object.fromEntries([
 
 const playerKey = 'hanukkah.player';
 const groupKey = 'hanukkah.group';
-let token = localStorage.getItem(playerKey) || crypto.randomUUID();
-let activeGroupId = localStorage.getItem(groupKey);
+const idPattern = /^[a-f\d]{8}(?:-[a-f\d]{4}){3}-[a-f\d]{12}$/i;
+let token = readStoredId(playerKey) ?? crypto.randomUUID();
+let activeGroupId = readStoredId(groupKey);
 let invite = new URL(location.href).searchParams.get('group')?.toLowerCase() ?? null;
 let snapshot = { me: null, groups: [], board: [] };
+let lastFullRefresh = 0;
 let displayedGroupId = null;
 let headerInviteAttempt = 0;
 let displayedRows = '';
@@ -31,6 +33,18 @@ function message(error) {
     group_owner_required: 'רק מנהל הקבוצה יכול לבצע את הפעולה.',
     invalid_group: 'קישור ההזמנה אינו תקין.'
   })[error.code] || 'לא הצלחנו להתחבר. אפשר לנסות שוב.';
+}
+
+function readStoredId(key) {
+  const value = localStorage.getItem(key);
+  if (value === null) return null;
+  if (idPattern.test(value)) return value.toLowerCase();
+  localStorage.removeItem(key);
+  return null;
+}
+
+function isUnavailableInvite(error) {
+  return error.code === 'group_not_found' || error.code === 'removed_from_group';
 }
 
 function notice(text = '') {
@@ -166,8 +180,18 @@ function render() {
   if (editingNameFocused && existingEditButton.isConnected) existingEditButton.focus();
 }
 
-async function refresh(preferred = activeGroupId) {
-  let next = await api.state(token, preferred);
+async function refresh(preferred = activeGroupId, lightweight = false) {
+  const cachedGroups = new Map(snapshot.groups.map(group => [group.id, group]));
+  const usePoll = lightweight && Date.now() - lastFullRefresh < 120000;
+  let next = await (usePoll ? api.poll(token, preferred) : api.state(token, preferred));
+  if (usePoll && next.groups.some(group => !cachedGroups.has(group.id))) {
+    next = await api.state(token, preferred);
+    lastFullRefresh = Date.now();
+  } else if (usePoll) {
+    next.groups = next.groups.map(group => ({ ...cachedGroups.get(group.id), ...group }));
+  } else {
+    lastFullRefresh = Date.now();
+  }
   const selected = next.groups.find((group) => group.id === preferred) || next.groups[0];
   if (selected && selected.id !== preferred) next = await api.state(token, selected.id);
   snapshot = next;
@@ -230,10 +254,20 @@ const dialogs = createDialogs({
     await serialized(async () => {
       await api.register(token, name);
       localStorage.setItem(playerKey, token);
-      if (invitedGroupId) await joinGroup(invitedGroupId);
-      else await refresh();
+      if (!invitedGroupId) {
+        await refresh();
+        notice();
+        return;
+      }
+      try {
+        await joinGroup(invitedGroupId);
+      } catch (error) {
+        if (!isUnavailableInvite(error)) throw error;
+        clearInvite();
+        await refresh();
+        notice(message(error));
+      }
     });
-    notice();
   },
   renameProfile: (name) => serialized(async () => {
     await api.rename(token, name);
@@ -246,6 +280,9 @@ const dialogs = createDialogs({
   }),
   selectGroup: (id) => serialized(async () => {
     await refresh(id);
+    if (activeGroupId !== id) {
+      throw Object.assign(new Error('removed_from_group'), { code: 'removed_from_group' });
+    }
     notice();
   }),
   getGroup: (id) => serialized(() => groupDetails(id)),
@@ -310,7 +347,7 @@ els['add-donut'].addEventListener('click', () => increment('donuts'));
 els['add-latke'].addEventListener('click', () => increment('latkes'));
 
 async function start() {
-  if (!localStorage.getItem(playerKey)) {
+  if (!readStoredId(playerKey)) {
     await openOnboarding();
     return;
   }
@@ -325,9 +362,10 @@ async function start() {
         await joinGroup(invite);
       } catch (error) {
         if (error.code === 'player_not_found') throw error;
+        const unavailable = isUnavailableInvite(error);
+        if (unavailable) clearInvite();
         await refresh();
-        if (error.code === 'group_not_found' || error.code === 'removed_from_group') clearInvite();
-        notice(message(error));
+        notice(unavailable ? message(error) : 'לא הצלחנו לפתוח את ההזמנה. אפשר לפתוח שוב את הקישור.');
       }
     });
   } catch (error) {
@@ -342,17 +380,18 @@ async function start() {
 }
 
 let polling = false;
-async function poll() {
-  if (polling || !snapshot.me || document.hidden || incrementsPending) return;
+async function poll({ refreshWithoutGroup = false } = {}) {
+  if (polling || !snapshot.me || document.hidden || incrementsPending ||
+      (!activeGroupId && !refreshWithoutGroup)) return;
   polling = true;
   try {
-    await serialized(() => refresh());
+    await serialized(() => refresh(activeGroupId, !refreshWithoutGroup));
   } catch {
     // Keep the last synchronized standings visible while reconnecting.
   } finally {
     polling = false;
   }
 }
-document.addEventListener('visibilitychange', () => void poll());
-setInterval(poll, 3500);
+document.addEventListener('visibilitychange', () => void poll({ refreshWithoutGroup: true }));
+setInterval(poll, 10000 + Math.floor(Math.random() * 4001));
 void start();

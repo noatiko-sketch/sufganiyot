@@ -292,12 +292,16 @@ try {
   const duplicate = browser(origin);
   await duplicate.load();
   const duplicateForm = await ready(() => duplicate.flow().querySelector('form'), 'duplicate name form missing');
+  const donuts = duplicate.flow().querySelectorAll('.falling-donut');
+  assert.ok(donuts.length >= 20);
+  assert.ok(donuts.every(donut => donut.tagName === 'IMG' && donut.src.includes('sufganiyah.webp')));
+  assert.ok(donuts.some(donut => parseFloat(donut.getAttribute('--pile-y')) > 25));
   duplicateForm.querySelector('input').value = named.owner.replace(/\s/g, '');
   duplicateForm.submit();
   await ready(() => duplicate.flow().textContent.includes('השם הזה תפוס, בחר שם אחר'), 'duplicate name feedback missing');
   assert.equal(duplicate.flow().hidden, false);
   assert.equal(duplicate.token(), undefined);
-  assert.equal(walk(duplicate.flow()).filter(node => /falling-donut/.test(node.className)).length, 36);
+  assert.deepEqual(duplicate.flow().querySelectorAll('.falling-donut'), donuts, 'duplicate-name feedback restarted the rain');
   demo.users.push({role:'מנהלת', name:named.owner, id:(await api.state(owner.token())).me.id});
   let walkthrough = openSettings(owner, 'הפרופיל שלי');
   el(walkthrough, 'BUTTON', 'חזרה').click();

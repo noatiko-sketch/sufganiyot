@@ -182,6 +182,59 @@ export async function copyInvite(input, status, isCurrent) {
   }
 }
 
+function donutLandingHeight(x, size, pile) {
+  let center = size / 2 - 5;
+  for (const settled of pile) {
+    const distance = Math.abs(x - settled.x);
+    const contact = (size + settled.size) * .34;
+    if (distance < contact) {
+      center = Math.max(center, settled.center + Math.sqrt(contact ** 2 - distance ** 2) * .8);
+    }
+  }
+  return center;
+}
+
+function fillDonutRain(rain) {
+  const width = rain.clientWidth || 390;
+  const count = Math.min(38, Math.max(23, Math.round(width / 17)));
+  const pile = [];
+
+  for (let index = 0; index < count; index++) {
+    const size = Math.min(66, Math.max(46, width * .135)) * (.83 + Math.random() * .45);
+    let x = width * (.03 + Math.random() * .94);
+    let center = donutLandingHeight(x, size, pile);
+
+    // Keep the pile below the form by looking for a lower landing spot when it gets tall.
+    for (let attempt = 0; attempt < 12 && center + size / 2 > 168; attempt++) {
+      const nextX = width * (.03 + Math.random() * .94);
+      const nextCenter = donutLandingHeight(nextX, size, pile);
+      if (nextCenter < center) {
+        x = nextX;
+        center = nextCenter;
+      }
+    }
+    pile.push({ x, center, size });
+
+    const donut = element('img', 'falling-donut');
+    donut.src = './assets/sufganiyah.webp?v=2';
+    donut.alt = '';
+    donut.width = 320;
+    donut.height = 320;
+    const landing = 850 + index * 66 + Math.random() * 56;
+    const duration = 570 + Math.random() * 400;
+    donut.style.setProperty('--fall-size', `${size}px`);
+    donut.style.setProperty('--fall-x', `${x / width * 100}%`);
+    donut.style.setProperty('--pile-y', `${center - size / 2}px`);
+    donut.style.setProperty('--fall-delay', `${landing - duration * .84}ms`);
+    donut.style.setProperty('--fall-duration', `${duration}ms`);
+    donut.style.setProperty('--fall-drift', `${(Math.random() - .5) * size * 1.7}px`);
+    donut.style.setProperty('--fall-start', `${(Math.random() - .5) * 420}deg`);
+    donut.style.setProperty('--fall-turn', `${(Math.random() - .5) * 130}deg`);
+    donut.style.setProperty('--fall-bounce', `${-3 - Math.random() * 10}px`);
+    rain.append(donut);
+  }
+}
+
 export function createDialogs(handlers) {
   const screen = document.getElementById('flow-screen');
   const game = document.querySelector('.shell');
@@ -217,19 +270,9 @@ export function createDialogs(handlers) {
     heading.tabIndex = -1;
     const body = element('div', 'flow-body');
     content.append(art, heading, body);
-    if (view === 'onboarding') {
-      const rain = element('div', 'donut-rain');
+    const rain = view === 'onboarding' ? element('div', 'donut-rain') : null;
+    if (rain) {
       rain.setAttribute('aria-hidden', 'true');
-      for (let index = 0; index < 36; index++) {
-        const donut = handlers.participantAvatar(String(index), 'falling-donut');
-        const column = index % 9;
-        const layer = Math.floor(index / 9);
-        donut.style.setProperty('--fall-x', `${column * 11.5 - 2 + (layer % 2) * 5}%`);
-        donut.style.setProperty('--pile-y', `${layer * 42 - 20}px`);
-        donut.style.setProperty('--fall-delay', `${index * 0.085}s`);
-        donut.style.setProperty('--fall-turn', `${(index * 53) % 100 - 50}deg`);
-        rain.append(donut);
-      }
       screen.replaceChildren(rain, content);
     } else {
       screen.replaceChildren(content);
@@ -237,6 +280,7 @@ export function createDialogs(handlers) {
     screen.dataset.view = view;
     screen.hidden = false;
     game.hidden = true;
+    if (rain) fillDonutRain(rain);
     heading.focus();
     return body;
   }

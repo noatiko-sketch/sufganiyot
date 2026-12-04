@@ -5,14 +5,14 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#f5e7d3">
   <title>סופגניות ולביבות</title>
-  <link rel="stylesheet" href="./style.css?v=8">
+  <link rel="stylesheet" href="./style.css?v=10">
   <script type="module">
     if (location.origin === 'https://noatiko-sketch.github.io') {
       document.querySelector('.shell').hidden = true;
       const { continueOnNewDomain } = await import('./profile-transfer.js?v=9');
       await continueOnNewDomain();
     } else {
-      await import('./main.js?v=8');
+      await import('./main.js?v=10');
     }
   </script>
 </head>
@@ -23,21 +23,13 @@
       <button type="button" id="settings" class="settings-button" aria-label="הגדרות" aria-haspopup="dialog" title="הגדרות">
         <span class="menu-dots" aria-hidden="true"><i></i><i></i><i></i><i></i></span>
       </button>
+      <h1 class="wordmark" lang="en" dir="ltr">sufganyot</h1>
       <p id="group-label" class="group-label" hidden></p>
       <button type="button" id="copy-group-link" class="dialog-button" hidden>העתקת קישור</button>
     </header>
     <input id="header-invite-link" class="dialog-link" type="url" dir="ltr" aria-label="קישור להזמנה לקבוצה" readonly hidden>
     <p id="header-invite-status" class="dialog-status" role="status"></p>
     <main>
-      <section class="hero" aria-labelledby="title">
-        <div class="hero-copy">
-          <h1 id="title">סופגניות<br>ולביבות<span>.</span></h1>
-        </div>
-        <div class="hero-art" aria-hidden="true">
-          <img src="./assets/sufganiyah.webp?v=2" class="hero-food" alt="" width="320" height="320">
-          <i class="hero-food hero-latke latke-art"></i>
-        </div>
-      </section>
       <section class="ranking" aria-labelledby="heading">
         <div class="ranking-header">
           <h2 id="heading">טבלת דירוג</h2>

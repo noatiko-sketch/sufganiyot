@@ -1,7 +1,7 @@
 import { restorePreviewProfile } from "./profile-transfer.js";
 import { createApi } from './api.js?v=7';
 import { service } from './config.js';
-import { copyInvite, createDialogs } from './dialogs.js?v=7';
+import { copyInvite, createDialogs } from './dialogs.js?v=10';
 
 await restorePreviewProfile();
 const api = createApi(service);

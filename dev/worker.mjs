@@ -74,7 +74,7 @@ const stripped = (name) => name.replace(/\s/g, '');
 async function nameInGroup(db, group, name, except) {
   return Boolean(await db.prepare(`
     SELECT 1 FROM members AS m JOIN players AS p ON p.id = m.player_id
-    WHERE m.group_id = ? AND m.removed = 0 AND p.id IS NOT ? AND p.name_key = ?
+    WHERE m.group_id = ? AND m.removed = 0 AND p.id IS NOT ? AND coalesce(m.name_key, p.name_key) = ?
   `).bind(group, except, stripped(name)).first());
 }
 
@@ -102,8 +102,9 @@ const gameMethods = {
     const group = await db.prepare('SELECT id, name FROM groups WHERE id = ?').bind(id).first();
     if (!group) throw new GameError('group_not_found', 404);
     const members = await db.prepare(`
-      SELECT p.id, p.name, p.icon FROM members AS m JOIN players AS p ON p.id = m.player_id
-      WHERE m.group_id = ? AND m.removed = 0 ORDER BY p.name, p.id
+      SELECT p.id, coalesce(m.name, p.name) AS name, p.icon
+      FROM members AS m JOIN players AS p ON p.id = m.player_id
+      WHERE m.group_id = ? AND m.removed = 0 ORDER BY 2, p.id
     `).bind(id).all();
     return { ...group, members: members.results };
   },
@@ -128,7 +129,7 @@ const gameMethods = {
     await gameMethods.game_register(db, hash, params);
     const created = await db.prepare(playerSelect).bind(hash).first();
     await gameMethods.game_set_icon(db, created, { p_icon: icon });
-    return gameMethods.game_join_group(db, { ...created, hash }, params);
+    return gameMethods.game_join_as(db, { ...created, hash }, params);
   },
 
   async game_claim(db, hash, params) {
@@ -164,18 +165,19 @@ const gameMethods = {
         ORDER BY g.name, g.id
       `).bind(hash),
       db.prepare(`
-        SELECT p.id, p.name, p.icon, p.donuts, p.latkes
+        SELECT p.id, coalesce(m.name, p.name) AS name, p.icon, p.donuts, p.latkes
         FROM members AS m JOIN players AS p ON p.id = m.player_id
         WHERE m.group_id = ?2 AND m.removed = 0 AND ${access('?2')} AND EXISTS (
           SELECT 1 FROM members AS joined
           JOIN (${playerSelect}) AS caller ON caller.id = joined.player_id
           WHERE joined.group_id = m.group_id AND joined.removed = 0
         )
-        ORDER BY (p.donuts + p.latkes) DESC, p.name, p.id
+        ORDER BY (p.donuts + p.latkes) DESC, 2, p.id
       `).bind(hash, groupId),
     ]);
     const me = profile.results[0];
     if (!me) throw new GameError('player_not_found', 401);
+    me.name = ranking.results.find(row => row.id === me.id)?.name ?? me.name;
     return {
       me,
       groups: teams.results.map(team => ({ ...team, owner: Boolean(team.owner) })),
@@ -195,8 +197,29 @@ const gameMethods = {
         if (await nameInGroup(db, group, name, player.id)) throw new GameError('name_taken', 409);
       }
     }
-    await db.prepare('UPDATE players SET name = ?, name_key = ? WHERE id = ?')
-      .bind(name, stripped(name), player.id).run();
+    await db.batch([
+      db.prepare('UPDATE players SET name = ?, name_key = ? WHERE id = ?').bind(name, stripped(name), player.id),
+      db.prepare('UPDATE members SET name = ?, name_key = ? WHERE player_id = ?').bind(name, stripped(name), player.id),
+    ]);
+    return null;
+  },
+
+  async game_rename_in_group(db, player, params) {
+    const group = identifier(params.p_group, 'group_not_found');
+    const name = cleanName(params.p_name);
+    const current = await db.prepare(`
+      SELECT coalesce(m.name_key, p.name_key) AS key FROM members AS m JOIN players AS p ON p.id = m.player_id
+      WHERE m.group_id = ?2 AND m.player_id = ?3 AND m.removed = 0 AND ${access('?2')}
+    `).bind(player.hash, group, player.id).first();
+    if (!current) throw new GameError('removed_from_group', 403);
+    if (current.key !== stripped(name) && await nameInGroup(db, group, name, player.id)) {
+      throw new GameError('name_taken', 409);
+    }
+    await db.batch([
+      db.prepare('UPDATE members SET name = ?, name_key = ? WHERE group_id = ? AND player_id = ?')
+        .bind(name, stripped(name), group, player.id),
+      db.prepare('UPDATE players SET name = ?, name_key = ? WHERE id = ?').bind(name, stripped(name), player.id),
+    ]);
     return null;
   },
 
@@ -244,8 +267,9 @@ const gameMethods = {
         ON CONFLICT(id) DO NOTHING
       `).bind(id, player.id, cleanName(params.p_name)),
       db.prepare(`
-        INSERT INTO members (group_id, player_id)
-        SELECT id, owner_id FROM groups WHERE id = ? AND owner_id = ?
+        INSERT INTO members (group_id, player_id, name, name_key)
+        SELECT g.id, p.id, p.name, p.name_key FROM groups AS g JOIN players AS p ON p.id = g.owner_id
+        WHERE g.id = ? AND g.owner_id = ?
         ON CONFLICT(group_id, player_id) DO NOTHING
       `).bind(id, player.id),
       db.prepare('SELECT id FROM groups WHERE id = ? AND owner_id = ?').bind(id, player.id),
@@ -256,25 +280,31 @@ const gameMethods = {
   },
 
   async game_join_group(db, player, params) {
+    return gameMethods.game_join_as(db, player, { ...params, p_name: null });
+  },
+
+  async game_join_as(db, player, params) {
     const groupId = identifier(params.p_group, 'group_not_found');
     const existing = await db.prepare('SELECT 1 FROM members WHERE group_id = ? AND player_id = ?')
       .bind(groupId, player.id).first();
-    if (!existing) {
-      const current = await db.prepare('SELECT name FROM players WHERE id = ?').bind(player.id).first();
-      if (await nameInGroup(db, groupId, current.name, player.id)) throw new GameError('name_taken', 409);
-    }
+    const current = await db.prepare('SELECT name FROM players WHERE id = ?').bind(player.id).first();
+    const name = params.p_name == null ? current.name : cleanName(params.p_name);
+    if (!existing && await nameInGroup(db, groupId, name, player.id)) throw new GameError('name_taken', 409);
     const [, membership] = await db.batch([
       db.prepare(`
-        INSERT INTO members (group_id, player_id)
-        SELECT id, ? FROM groups WHERE id = ?
+        INSERT INTO members (group_id, player_id, name, name_key)
+        SELECT id, ?, ?, ? FROM groups WHERE id = ?
         ON CONFLICT(group_id, player_id) DO NOTHING
-      `).bind(player.id, groupId),
+      `).bind(player.id, name, stripped(name), groupId),
       db.prepare('SELECT removed FROM members WHERE group_id = ? AND player_id = ?')
         .bind(groupId, player.id),
     ]);
     const member = membership.results[0];
     if (!member) throw new GameError('group_not_found', 404);
     if (member.removed) throw new GameError('removed_from_group', 403);
+    if (!existing) {
+      await db.prepare('UPDATE players SET name = ?, name_key = ? WHERE id = ?').bind(name, stripped(name), player.id).run();
+    }
     await grantDevice(db, player.hash, groupId);
     return null;
   },

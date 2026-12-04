@@ -1,15 +1,15 @@
 import { restorePreviewProfile } from "./profile-transfer.js";
-import { createApi } from './api.js?v=8';
+import { createApi } from './api.js?v=9';
 import { service } from './config.js';
-import { copyInvite, createDialogs, iconOf, inviteField, inviteMessage, paintIcon } from './dialogs.js?v=12';
+import { createDialogs, iconOf, inviteField, inviteMessage, paintIcon, shareInvite } from './dialogs.js?v=13';
 
 await restorePreviewProfile();
 const api = createApi(service);
 const els = Object.fromEntries([
-  'settings', 'copy-group-link', 'header-invite-link', 'header-invite-status',
+  'profile', 'new-group', 'share-group', 'header-invite-link', 'header-invite-status',
   'group-label', 'notice', 'empty', 'empty-text',
   'empty-action', 'board', 'add-donut', 'add-latke', 'my-donuts', 'my-latkes',
-  'my-latke-art', 'add-latke-art'
+  'my-latke-art', 'add-latke-art', 'add-donut-art'
 ].map((id) => [id, document.getElementById(id)]));
 
 const headerInvite = inviteField();
@@ -18,7 +18,11 @@ els['header-invite-link'].after(headerInvite);
 const playerKey = 'hanukkah.player';
 const groupKey = 'hanukkah.group';
 const idPattern = /^[a-f\d]{8}(?:-[a-f\d]{4}){3}-[a-f\d]{12}$/i;
-let token = readStoredId(playerKey) ?? crypto.randomUUID();
+const claimsKey = 'hanukkah.claims';
+// This browser's own user, plus a separate key for each group where it continued as an existing name.
+let ownToken = readStoredId(playerKey) ?? crypto.randomUUID();
+const claims = readClaims();
+let token = ownToken;
 let activeGroupId = readStoredId(groupKey);
 let invite = new URL(location.href).searchParams.get('group')?.toLowerCase() ?? null;
 let snapshot = { me: null, groups: [], board: [] };
@@ -27,7 +31,7 @@ let displayedGroupId = null;
 let headerInviteAttempt = 0;
 let displayedRows = '';
 let queue = Promise.resolve();
-let incrementsPending = 0;
+let changesPending = 0;
 const pending = { donuts: 0, latkes: 0 };
 
 function message(error) {
@@ -46,6 +50,27 @@ function readStoredId(key) {
   if (idPattern.test(value)) return value.toLowerCase();
   localStorage.removeItem(key);
   return null;
+}
+
+function readClaims() {
+  try {
+    const stored = Object.entries(JSON.parse(localStorage.getItem(claimsKey)) ?? {});
+    return new Map(stored.filter(([group, key]) => idPattern.test(group) && idPattern.test(key)));
+  } catch {
+    return new Map();
+  }
+}
+
+function saveClaim(group, key) {
+  if (key) claims.set(group, key);
+  else claims.delete(group);
+  localStorage.setItem(claimsKey, JSON.stringify(Object.fromEntries(claims)));
+}
+
+function useIdentity(group) {
+  const next = claims.get(group) ?? ownToken;
+  if (next !== token) lastFullRefresh = 0;
+  token = next;
 }
 
 function isUnavailableInvite(error) {
@@ -104,9 +129,8 @@ function tapFeedback(button) {
   setTimeout(() => plus.remove(), 700);
 }
 
-function foodTag(food, count) {
+function foodTag(food, count, tag = document.createElement('span')) {
   const donut = food === 'donuts';
-  const tag = document.createElement('span');
   const image = document.createElement(donut ? 'img' : 'i');
   if (donut) {
     image.src = './assets/sufganiyah.webp?v=2';
@@ -117,8 +141,29 @@ function foodTag(food, count) {
     image.setAttribute('aria-label', 'לביבות:');
     showLatke(image, count);
   }
-  tag.append(image, document.createTextNode(String(count)));
+  tag.replaceChildren(image, document.createTextNode(String(count)));
   return tag;
+}
+
+const myFoodButtons = new Map();
+
+// Kept across renders, so focus can return to the button after the ranking is rebuilt.
+function myFoodButton(food, count) {
+  let button = myFoodButtons.get(food);
+  if (!button) {
+    button = textNode('food-chip', '', 'button');
+    button.type = 'button';
+    button.dataset.food = food;
+    button.setAttribute('aria-haspopup', 'dialog');
+    button.addEventListener('click', () => dialogs.countStepper(food));
+    myFoodButtons.set(food, button);
+  }
+  button.setAttribute('aria-label', `עדכון ${food === 'donuts' ? 'סופגניות' : 'לביבות'}: ${count}`);
+  return foodTag(food, count, button);
+}
+
+function countOf(food) {
+  return Math.max(0, (snapshot.me?.[food] ?? 0) + pending[food]);
 }
 
 function textNode(className, text, tag = 'span') {
@@ -140,18 +185,17 @@ function render() {
   const { me, groups, board } = snapshot;
   const group = groups.find((item) => item.id === activeGroupId);
   const groupId = group?.id ?? null;
-  const inviteControl = els['copy-group-link'];
-  if (displayedGroupId !== groupId || !group?.owner) {
+  if (displayedGroupId !== groupId || !group) {
     headerInviteAttempt++;
     headerInvite.hidden = true;
     els['header-invite-status'].textContent = '';
   }
   displayedGroupId = groupId;
-  inviteControl.hidden = !group?.owner;
+  els['share-group'].hidden = !group;
   const rows = board.map((item) => {
     const own = item.id === me?.id;
-    const donuts = item.donuts + (own ? pending.donuts : 0);
-    const latkes = item.latkes + (own ? pending.latkes : 0);
+    const donuts = own ? countOf('donuts') : item.donuts;
+    const latkes = own ? countOf('latkes') : item.latkes;
     return { ...item, donuts, latkes, total: donuts + latkes };
   });
   rows.sort((a, b) => b.total - a.total || a.id.localeCompare(b.id));
@@ -162,10 +206,11 @@ function render() {
     image.alt = '';
     els['group-label'].append(image);
   }
-  if (group) els['group-label'].append(textNode('', group.name));
+  if (group) els['group-label'].append(textNode(group.name.length > 24 ? 'group-name is-long' : 'group-name', group.name));
   els['group-label'].hidden = !group;
-  showCount(els['my-donuts'], (me?.donuts ?? 0) + pending.donuts);
-  const myLatkes = (me?.latkes ?? 0) + pending.latkes;
+  dialogs.syncCounts();
+  showCount(els['my-donuts'], countOf('donuts'));
+  const myLatkes = countOf('latkes');
   showCount(els['my-latkes'], myLatkes);
   countsLoaded ||= Boolean(me);
   showLatke(els['my-latke-art'], myLatkes);
@@ -179,29 +224,17 @@ function render() {
   const rowState = JSON.stringify([groupId, me?.id, rows]);
   if (rowState === displayedRows) return;
   displayedRows = rowState;
-  const existingEditButton = els.board.querySelector('button.rank-name');
-  const editingNameFocused = existingEditButton && document.activeElement === existingEditButton;
+  const focusedFood = [...myFoodButtons.values()].find((button) => document.activeElement === button);
   els.board.replaceChildren(...rows.map((item, index) => {
     const row = textNode('rank-row', '', 'li');
     const own = item.id === me.id;
     row.classList.toggle('leader', index === 0);
     row.classList.toggle('mine', own);
-    const name = (own && existingEditButton) || textNode('rank-name', item.name, own ? 'button' : 'bdi');
-    name.textContent = item.name;
+    const name = textNode('rank-name', item.name, 'bdi');
     name.title = item.name;
-    if (own) {
-      name.type = 'button';
-      name.setAttribute('aria-label', `עריכת הספירה של ${item.name}`);
-      if (!existingEditButton) {
-        name.addEventListener('click', () => dialogs.editCounts({
-          ...snapshot.me,
-          donuts: snapshot.me.donuts + pending.donuts,
-          latkes: snapshot.me.latkes + pending.latkes
-        }));
-      }
-    }
     const foods = textNode('rank-foods', '');
-    foods.append(foodTag('donuts', item.donuts), foodTag('latkes', item.latkes));
+    const food = own ? myFoodButton : foodTag;
+    foods.append(food('donuts', item.donuts), food('latkes', item.latkes));
     const total = textNode('rank-total', String(item.total), 'strong');
     total.setAttribute('aria-label', `סך הכול ${item.total}`);
     const person = document.createElement('div');
@@ -210,10 +243,24 @@ function render() {
     row.append(textNode('rank-number', String(index + 1)), person, foods, total);
     return row;
   }));
-  if (editingNameFocused && existingEditButton.isConnected) existingEditButton.focus();
+  if (focusedFood?.isConnected) focusedFood.focus();
 }
 
 async function refresh(preferred = activeGroupId, lightweight = false) {
+  useIdentity(preferred);
+  if (claims.has(preferred)) {
+    // A claimed name can disappear, for example when that participant was removed.
+    let valid = false;
+    try {
+      valid = (await api.poll(token, preferred)).groups.some(group => group.id === preferred);
+    } catch (error) {
+      if (error.code !== 'player_not_found') throw error;
+    }
+    if (!valid) {
+      saveClaim(preferred, null);
+      useIdentity(preferred);
+    }
+  }
   const cachedGroups = new Map(snapshot.groups.map(group => [group.id, group]));
   const usePoll = lightweight && Date.now() - lastFullRefresh < 120000;
   let next = await (usePoll ? api.poll(token, preferred) : api.state(token, preferred));
@@ -265,8 +312,17 @@ async function openOnboarding({ warning, current } = {}) {
   }
 }
 
-async function joinGroup(id) {
-  await api.joinGroup(token, id);
+async function joinGroup(id, name) {
+  if (claims.has(id)) {
+    await refresh(id);
+    if (claims.has(id)) {
+      clearInvite();
+      notice();
+      return;
+    }
+  }
+  if (name === undefined) await api.joinGroup(ownToken, id);
+  else await api.joinAs(ownToken, id, name);
   await refresh(id);
   clearInvite();
   notice();
@@ -274,8 +330,9 @@ async function joinGroup(id) {
 
 const dialogs = createDialogs({
   participantAvatar,
-  getState: () => ({ ...snapshot, activeGroupId }),
+  getState: () => snapshot,
   createProfileAndGroup: (name, icon, group) => serialized(async () => {
+    token = ownToken;
     await api.register(token, name);
     localStorage.setItem(playerKey, token);
     // Also applies a corrected name when an earlier attempt stopped halfway.
@@ -287,24 +344,29 @@ const dialogs = createDialogs({
     notice();
   }),
   enterGroup: ({ group, name, icon, member }) => serialized(async () => {
-    const known = Boolean(snapshot.me);
+    const known = Boolean(readStoredId(playerKey));
     try {
       if (member) {
-        // Continuing as someone already in the group: this browser gets its own key.
+        // Continuing as someone already in the group: this group gets its own key,
+        // so the other groups of this browser stay as they are.
         const next = crypto.randomUUID();
         await api.claim(next, group, member.id);
-        token = next;
-        localStorage.setItem(playerKey, token);
-        if (icon !== iconOf(member)) await api.setIcon(token, icon);
+        if (known) {
+          saveClaim(group, next);
+        } else {
+          ownToken = next;
+          localStorage.setItem(playerKey, next);
+        }
+        if (icon !== iconOf(member)) await api.setIcon(next, icon);
         await refresh(group);
         clearInvite();
       } else if (known) {
-        await api.rename(token, name);
+        await joinGroup(group, name);
         await api.setIcon(token, icon);
-        await joinGroup(group);
+        await refresh(group);
       } else {
-        await api.enter(token, group, name, icon);
-        localStorage.setItem(playerKey, token);
+        await api.enter(ownToken, group, name, icon);
+        localStorage.setItem(playerKey, ownToken);
         await refresh(group);
         clearInvite();
       }
@@ -321,24 +383,16 @@ const dialogs = createDialogs({
     }
   }),
   saveProfile: (name, icon) => serialized(async () => {
-    await api.rename(token, name);
+    if (activeGroupId) await api.renameInGroup(token, activeGroupId, name);
+    else await api.rename(token, name);
     await api.setIcon(token, icon);
     await refresh();
   }),
-  editCounts: ({ donuts, latkes }) => serialized(async () => {
-    const totals = await api.setCounts(token, donuts, latkes);
-    setPersonalTotals(totals);
-    render();
-  }),
-  selectGroup: (id) => serialized(async () => {
-    await refresh(id);
-    if (activeGroupId !== id) {
-      throw Object.assign(new Error('removed_from_group'), { code: 'removed_from_group' });
-    }
-    notice();
-  }),
+  countOf,
+  foodTag,
+  changeCount,
   createGroup: (name, groupId) => serialized(async () => {
-    const id = await api.createGroup(token, name, groupId);
+    const id = await api.createGroup(ownToken, name, groupId);
     await refresh(id);
     notice();
   })
@@ -350,39 +404,53 @@ function setPersonalTotals(totals) {
   if (row) Object.assign(row, totals);
 }
 
-function increment(food) {
-  if (!snapshot.me) return;
+// There is no atomic decrement, so read the stored count right before writing it.
+// Runs inside the queue, after every earlier change of this browser was saved.
+async function takeOne(food) {
+  const { me } = await api.poll(token, null);
+  const next = Math.max(0, me[food] - 1);
+  return api.setCounts(token, food === 'donuts' ? next : null, food === 'latkes' ? next : null);
+}
+
+// Shows the change immediately and resolves to false when it was not confirmed as saved.
+function changeCount(food, delta) {
+  if (!snapshot.me || countOf(food) + delta < 0) return Promise.resolve(true);
   const action = crypto.randomUUID();
-  pending[food]++;
-  incrementsPending++;
+  pending[food] += delta;
+  changesPending++;
   notice();
   render();
-  void serialized(async () => {
+  return serialized(async () => {
     try {
-      const totals = await api.increment(token, food, action);
-      setPersonalTotals(totals);
+      setPersonalTotals(delta > 0 ? await api.increment(token, food, action) : await takeOne(food));
+      return true;
     } catch {
       notice('החיבור נקטע לפני שקיבלנו אישור שהלחיצה נשמרה.');
+      return false;
     } finally {
-      pending[food]--;
-      incrementsPending--;
+      pending[food] -= delta;
+      changesPending--;
       render();
     }
   });
 }
 
-els.settings.addEventListener('click', () => {
-  if (snapshot.me) dialogs.settings();
-  else void start();
-});
-els['copy-group-link'].addEventListener('click', async () => {
+// Without a loaded profile both header buttons retry loading.
+for (const [id, open] of [['profile', 'profile'], ['new-group', 'createGroup']]) {
+  els[id].addEventListener('click', () => {
+    if (snapshot.me) dialogs[open]();
+    else void start();
+  });
+}
+els['share-group'].addEventListener('click', async () => {
   const group = snapshot.groups.find((item) => item.id === activeGroupId);
-  if (!group?.owner) return;
+  if (!group) return;
   const attempt = ++headerInviteAttempt;
   const message = inviteMessage(group.name, inviteUrl(group.id));
-  await copyInvite(message, headerInvite, els['header-invite-status'], () => attempt === headerInviteAttempt);
+  await shareInvite(message, headerInvite, els['header-invite-status'], () => attempt === headerInviteAttempt);
 });
 els['empty-action'].addEventListener('click', () => dialogs.createGroup());
+paintIcon(els['add-donut-art'], 0);
 for (const [id, food] of [['add-donut', 'donuts'], ['add-latke', 'latkes']]) {
   const button = els[id];
   // A class instead of :active, which iOS Safari does not reliably show on touch.
@@ -393,7 +461,7 @@ for (const [id, food] of [['add-donut', 'donuts'], ['add-latke', 'latkes']]) {
   button.addEventListener('click', () => {
     if (!snapshot.me) return;
     tapFeedback(button);
-    increment(food);
+    void changeCount(food, 1);
   });
 }
 
@@ -416,7 +484,8 @@ async function start() {
         if (error.code === 'name_taken') {
           // The remembered name already belongs to someone in this group.
           await refresh();
-          await openOnboarding({ warning: message(error), current: snapshot.me });
+          const { me } = await api.poll(ownToken, null);
+          await openOnboarding({ warning: message(error), current: me });
           return;
         }
         const unavailable = isUnavailableInvite(error);
@@ -428,17 +497,18 @@ async function start() {
   } catch (error) {
     if (error.code === 'player_not_found') {
       localStorage.removeItem(playerKey);
-      token = crypto.randomUUID();
+      ownToken = crypto.randomUUID();
+      token = ownToken;
       await openOnboarding();
     } else {
-      notice('לא הצלחנו לטעון את הספירה. אפשר לנסות שוב דרך כפתור ההגדרות.');
+      notice('לא הצלחנו לטעון את הספירה. אפשר לנסות שוב דרך כפתור הפרופיל.');
     }
   }
 }
 
 let polling = false;
 async function poll({ refreshWithoutGroup = false } = {}) {
-  if (polling || !snapshot.me || document.hidden || incrementsPending ||
+  if (polling || !snapshot.me || document.hidden || changesPending ||
       (!activeGroupId && !refreshWithoutGroup)) return;
   polling = true;
   try {

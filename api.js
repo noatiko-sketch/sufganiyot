@@ -63,6 +63,10 @@ export function createApi({ url, key, rpcBase } = {}) {
     claim: (token, group, member) => rpc('game_claim', { p_token: token, p_group: group, p_member: member }),
     setIcon: (token, icon) => rpc('game_set_icon', { p_token: token, p_icon: icon }),
     rename: (token, name) => rpc('game_rename', { p_token: token, p_name: name }),
+    renameInGroup: (token, group, name) => rpc('game_rename_in_group', {
+      p_token: token, p_group: group, p_name: name
+    }),
+    joinAs: (token, group, name) => rpc('game_join_as', { p_token: token, p_group: group, p_name: name }),
     setCounts: (token, donuts, latkes) => rpc('game_set_counts', {
       p_token: token, p_donuts: donuts ?? null, p_latkes: latkes ?? null
     }),

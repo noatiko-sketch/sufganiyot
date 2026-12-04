@@ -37,6 +37,20 @@ try {
     api.enter(crypto.randomUUID(), group, 'בדיקת' + ' '.repeat(i) + 'מרוץ', i)));
   assert.equal(attempts.filter(item => item.status === 'fulfilled').length, 1);
   assert.ok(attempts.filter(item => item.status === 'rejected').every(item => taken(item.reason)));
+  // A different name in every group; renaming in one leaves the others alone.
+  const guest = crypto.randomUUID();
+  await api.register(guest, 'יעל');
+  const home = await api.createGroup(guest, 'בית', crypto.randomUUID());
+  await api.joinAs(guest, group, 'יעלי');
+  assert.equal((await api.state(guest, group)).me.name, 'יעלי');
+  assert.equal((await api.state(guest, home)).me.name, 'יעל');
+  await api.renameInGroup(guest, home, 'אמא');
+  assert.equal((await api.state(guest, group)).me.name, 'יעלי');
+  assert.ok((await api.inviteInfo(home)).members.some(member => member.name === 'אמא'));
+  assert.ok((await api.state(first, group)).board.some(member => member.name === 'יעלי'));
+  await assert.rejects(api.renameInGroup(guest, group, 'שם  אחר'), taken);
+  await assert.rejects(api.renameInGroup(guest, hidden, 'זר'), error => error.code === 'removed_from_group');
+  console.log('PASS a separate name in every group');
   console.log('PASS names unique inside a group, icons, continuing as an existing member');
 } finally {
   await new Promise(resolve => server.close(resolve));

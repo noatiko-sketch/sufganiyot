@@ -47,19 +47,6 @@ function nameField(value = '') {
   return input;
 }
 
-function countField(name, value) {
-  const input = element('input');
-  input.type = 'number';
-  input.name = name;
-  input.value = String(value);
-  input.min = '0';
-  input.max = String(Number.MAX_SAFE_INTEGER);
-  input.step = '1';
-  input.inputMode = 'numeric';
-  input.required = true;
-  return input;
-}
-
 function statusLine() {
   const line = element('p', 'dialog-status');
   line.setAttribute('role', 'status');
@@ -108,18 +95,6 @@ function formAction(form, label, status, action, back) {
   });
 }
 
-function groupButton(group, action) {
-  const control = button('', action, 'dialog-group');
-  if (group.image) {
-    const thumbnail = element('img', 'dialog-group-image');
-    thumbnail.src = group.image;
-    thumbnail.alt = '';
-    control.append(thumbnail);
-  }
-  control.append(element('span', '', group.name));
-  return control;
-}
-
 function iconPicker(selected) {
   const picker = element('fieldset', 'icon-picker');
   picker.append(element('legend', '', 'האייקון שלי'));
@@ -147,14 +122,6 @@ function iconPicker(selected) {
 function nameValue(input) {
   const value = input.value.trim();
   if (!value) throw { publicMessage: 'יש להזין שם.' };
-  return value;
-}
-
-function countValue(input) {
-  const value = input.valueAsNumber;
-  if (!Number.isSafeInteger(value) || value < 0) {
-    throw { publicMessage: 'יש להזין כמות שלמה מ־0 ומעלה.' };
-  }
   return value;
 }
 
@@ -195,11 +162,18 @@ function togglePopover(node, open) {
   } catch {}
 }
 
+// The toast sits just above the bottom counter bar, whatever its height is.
+function placeAboveCounter(node) {
+  const bar = document.querySelector('.counterbar')?.getBoundingClientRect();
+  if (bar?.height) node.style.setProperty('--toast-bottom', `${Math.max(0, globalThis.innerHeight - bar.top) + 10}px`);
+}
+
 function showToast(text) {
   const node = toastNode();
   clearTimeout(toastTimer);
   togglePopover(node, false);
   node.textContent = text;
+  placeAboveCounter(node);
   togglePopover(node, true);
   toastTimer = setTimeout(() => {
     togglePopover(node, false);
@@ -207,7 +181,7 @@ function showToast(text) {
   }, 1000);
 }
 
-export async function copyInvite(message, field, status, isCurrent) {
+async function copyInvite(message, field, status, isCurrent) {
   const copied = () => showToast('הקישור הועתק.');
   delete status.dataset.tone;
   status.textContent = '';
@@ -234,6 +208,19 @@ export async function copyInvite(message, field, status, isCurrent) {
     status.dataset.tone = 'info';
     status.textContent = 'אפשר להעתיק את הקישור מהשדה.';
   }
+}
+
+// Opens the native share sheet, and copies the invitation where that is not possible.
+export async function shareInvite(message, field, status, isCurrent) {
+  if (navigator.share) {
+    try {
+      await navigator.share({ text: message });
+      return;
+    } catch (error) {
+      if (error?.name === 'AbortError') return;
+    }
+  }
+  if (isCurrent()) await copyInvite(message, field, status, isCurrent);
 }
 
 function fillDonutRain(screen, rain) {
@@ -325,15 +312,13 @@ export function createDialogs(handlers) {
     return body;
   }
 
-  function show(title, { back, drawer = false } = {}) {
+  function show(title) {
     if (!screen.hidden) close();
     if (!dialog.open) initialFocus = document.activeElement;
-    dialog.classList.toggle('settings-drawer', drawer);
     const header = element('header', 'dialog-header');
     const heading = element('h2', '', title);
     heading.id = 'app-dialog-title';
     heading.tabIndex = -1;
-    if (back) header.append(button('חזרה', back, 'dialog-back'));
     header.append(heading);
     const exit = button('×', close, 'dialog-close');
     exit.setAttribute('aria-label', 'סגירה');
@@ -450,36 +435,25 @@ export function createDialogs(handlers) {
       }
       if (body.isConnected) {
         close();
-        if (created) document.getElementById('copy-group-link').focus();
+        if (created) document.getElementById('share-group').focus();
       }
     });
     warn(status, warning);
     body.append(form);
   }
 
-  function settings() {
-    const body = show('הגדרות', { drawer: true });
-    const navigation = element('nav', 'settings-navigation');
-    navigation.setAttribute('aria-label', 'הגדרות');
-    navigation.append(
-      button('הפרופיל שלי', profileSettings, 'dialog-group'),
-      button('הקבוצות שלי', groupSettings, 'dialog-group')
-    );
-    body.append(navigation);
-  }
-
-  function profileSettings() {
+  function profile() {
     const { me } = handlers.getState();
-    const body = show('הפרופיל שלי', { back: settings });
+    const body = show('הפרופיל שלי');
     const nameForm = element('form');
     const input = nameField(me.name);
     input.autocomplete = 'nickname';
     const avatar = handlers.participantAvatar(me, 'dialog-avatar');
     const picker = iconPicker(iconOf(me));
     picker.node.addEventListener('click', () => paintIcon(avatar, picker.value));
-    const profile = element('div', 'dialog-profile');
-    profile.append(avatar, field('השם שלי', input));
-    nameForm.append(profile, picker.node);
+    const identity = element('div', 'dialog-profile');
+    identity.append(avatar, field('השם שלי', input));
+    nameForm.append(identity, picker.node);
     const nameStatus = statusLine();
     formAction(nameForm, 'שמירה', nameStatus, async () => {
       await handlers.saveProfile(nameValue(input), picker.value);
@@ -488,61 +462,45 @@ export function createDialogs(handlers) {
     body.append(nameForm);
   }
 
-  function groupSettings() {
-    const state = handlers.getState();
-    const body = show('הקבוצות שלי', { back: settings });
-    const groupStatus = statusLine();
-    let choosing = false;
-    body.append(button('יצירת קבוצה חדשה', () => createGroup(groupSettings), 'primary'));
-    for (const group of state.groups) {
-      const control = groupButton(group, () => {
-        if (choosing) return;
-        void runAction(control, groupStatus, async () => {
-          choosing = true;
-          try {
-            await handlers.selectGroup(group.id);
-            if (body.isConnected && dialog.open) close();
-          } finally {
-            choosing = false;
-          }
-        });
-      });
-      if (group.id === state.activeGroupId) control.setAttribute('aria-current', 'true');
-      body.append(control);
-    }
-    if (!state.groups.length) body.append(element('p', '', 'עדיין לא הצטרפת לקבוצה.'));
-    body.append(groupStatus);
-  }
+  let syncCounts = () => {};
 
-  function editCounts(me) {
-    const body = show('עריכת הספירה שלי');
-    const form = element('form');
-    const donuts = countField('donuts', me.donuts);
-    const latkes = countField('latkes', me.latkes);
+  // Plus and minus for one food of my own count. Every tap is saved right away.
+  function countStepper(food) {
+    const donut = food === 'donuts';
+    const body = show(donut ? 'סופגניות' : 'לביבות');
+    const one = donut ? 'סופגנייה' : 'לביבה';
+    const value = element('strong', 'stepper-value');
+    value.setAttribute('role', 'status');
+    value.setAttribute('aria-atomic', 'true');
     const status = statusLine();
-    form.append(field('סופגניות', donuts), field('לביבות', latkes));
-    formAction(form, 'שמירה', status, async () => {
-      const nextDonuts = countValue(donuts);
-      const nextLatkes = countValue(latkes);
-      if (nextDonuts !== me.donuts || nextLatkes !== me.latkes) {
-        await handlers.editCounts({
-          donuts: nextDonuts === me.donuts ? null : nextDonuts,
-          latkes: nextLatkes === me.latkes ? null : nextLatkes
-        });
-      }
-      if (body.isConnected && dialog.open) close();
-    });
-    body.append(form);
-    donuts.focus();
+    const control = (sign, delta, label) => {
+      const node = button(sign, async () => {
+        status.textContent = '';
+        delete status.dataset.tone;
+        if (await handlers.changeCount(food, delta)) return;
+        status.dataset.tone = 'error';
+        status.textContent = 'החיבור נקטע לפני שקיבלנו אישור שהלחיצה נשמרה.';
+      }, delta > 0 ? 'stepper-button primary' : 'stepper-button');
+      node.setAttribute('aria-label', label);
+      return node;
+    };
+    const minus = control('−', -1, `הורדת ${one}`);
+    const plus = control('+', 1, `הוספת ${one}`);
+    const stepper = element('div', 'count-stepper');
+    stepper.dir = 'ltr';
+    stepper.append(minus, value, plus);
+    body.append(stepper, status);
+    syncCounts = () => {
+      if (!body.isConnected) return;
+      const count = handlers.countOf(food);
+      handlers.foodTag(food, count, value);
+      minus.disabled = count <= 0;
+    };
+    syncCounts();
   }
 
-  function createGroup(returnTo) {
-    const body = showScreen('create', 'יצירת קבוצה חדשה', {
-      back: () => {
-        close();
-        if (returnTo) returnTo();
-      }
-    });
+  function createGroup() {
+    const body = showScreen('create', 'יצירת קבוצה חדשה', { back: close });
     const form = element('form');
     const input = nameField();
     const status = statusLine();
@@ -552,11 +510,11 @@ export function createDialogs(handlers) {
       await handlers.createGroup(nameValue(input), groupId);
       if (body.isConnected) {
         close();
-        document.getElementById('copy-group-link').focus();
+        document.getElementById('share-group').focus();
       }
     }, screen.querySelector('.flow-back'));
     body.append(form);
   }
 
-  return { close, createGroup, editCounts, onboarding, settings };
+  return { close, countStepper, createGroup, onboarding, profile, syncCounts: () => syncCounts() };
 }

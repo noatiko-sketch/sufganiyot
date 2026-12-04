@@ -8,7 +8,8 @@ const api = createApi(service);
 const els = Object.fromEntries([
   'settings', 'copy-group-link', 'header-invite-link', 'header-invite-status',
   'group-label', 'participant-count', 'notice', 'empty', 'empty-text',
-  'empty-action', 'board', 'add-donut', 'add-latke', 'my-donuts', 'my-latkes'
+  'empty-action', 'board', 'add-donut', 'add-latke', 'my-donuts', 'my-latkes',
+  'my-latke-art', 'add-latke-art'
 ].map((id) => [id, document.getElementById(id)]));
 
 const playerKey = 'hanukkah.player';
@@ -64,6 +65,13 @@ function rememberGroup(id) {
   else localStorage.removeItem(groupKey);
 }
 
+function showLatke(image, count) {
+  // The 12 illustrations are arranged in number order in a 4 × 3 grid.
+  const index = (Math.max(1, count) - 1) % 12;
+  image.style.setProperty('--latke-column', `${(index % 4) * 100 / 3}%`);
+  image.style.setProperty('--latke-row', `${Math.floor(index / 4) * 50}%`);
+}
+
 function foodTag(food, count) {
   const donut = food === 'donuts';
   const tag = document.createElement('span');
@@ -72,9 +80,10 @@ function foodTag(food, count) {
     image.src = './assets/sufganiyah.webp?v=2';
     image.alt = 'סופגניות:';
   } else {
-    image.className = 'latke-mark';
+    image.className = 'latke-mark latke-art';
     image.setAttribute('role', 'img');
     image.setAttribute('aria-label', 'לביבות:');
+    showLatke(image, count);
   }
   tag.append(image, document.createTextNode(String(count)));
   return tag;
@@ -136,7 +145,10 @@ function render() {
   els['participant-count'].hidden = !group;
   els['participant-count'].textContent = rows.length === 1 ? 'משתתף אחד' : `${rows.length} משתתפים`;
   els['my-donuts'].textContent = (me?.donuts ?? 0) + pending.donuts;
-  els['my-latkes'].textContent = (me?.latkes ?? 0) + pending.latkes;
+  const myLatkes = (me?.latkes ?? 0) + pending.latkes;
+  els['my-latkes'].textContent = myLatkes;
+  showLatke(els['my-latke-art'], myLatkes);
+  showLatke(els['add-latke-art'], myLatkes % 12 + 1);
   els['add-donut'].disabled = !me;
   els['add-latke'].disabled = !me;
   els.empty.hidden = Boolean(group) || !me;

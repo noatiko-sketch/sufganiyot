@@ -548,6 +548,7 @@ h1, h2, h3 {
 }
 
 .hero-latke {
+  --latke-column: 100%;
   z-index: 1;
   inline-size: 43%;
   transform: translate(-67%, 62%) rotate(14deg);
@@ -809,12 +810,17 @@ button.rank-name {
   user-select: none;
 }
 
+.latke-art {
+  aspect-ratio: 1;
+  background: url("./assets/levivot.webp") no-repeat;
+  background-size: 400% 300%;
+  background-position: var(--latke-column, 0%) var(--latke-row, 0%);
+}
+
 .latke-mark {
   display: block;
   flex: none;
   inline-size: 20px;
-  aspect-ratio: 1;
-  background: url("./assets/levivah.webp?v=3") center / contain no-repeat;
 }
 
 .food-button .latke-mark {

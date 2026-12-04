@@ -5,8 +5,8 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="theme-color" content="#f5e7d3">
   <title>סופגניות ולביבות</title>
-  <link rel="stylesheet" href="./style.css?v=7">
-  <script type="module" src="./main.js?v=7"></script>
+  <link rel="stylesheet" href="./style.css?v=8">
+  <script type="module" src="./main.js?v=8"></script>
 </head>
 <body>
   <main id="flow-screen" class="flow-screen" aria-labelledby="flow-title" hidden></main>
@@ -27,7 +27,7 @@
         </div>
         <div class="hero-art" aria-hidden="true">
           <img src="./assets/sufganiyah.webp?v=2" class="hero-food" alt="" width="320" height="320">
-          <img src="./assets/levivah.webp?v=3" class="hero-food hero-latke" alt="" width="392" height="376">
+          <i class="hero-food hero-latke latke-art"></i>
         </div>
       </section>
       <section class="ranking" aria-labelledby="heading">
@@ -52,11 +52,11 @@
         <strong>הספירה שלי</strong>
         <div class="personal-counts" role="status" aria-atomic="true">
           <span><img src="./assets/sufganiyah.webp?v=2" alt="סופגניות:"><b id="my-donuts">0</b></span>
-          <span><i class="latke-mark" role="img" aria-label="לביבות:"></i><b id="my-latkes">0</b></span>
+          <span><i class="latke-mark latke-art" id="my-latke-art" role="img" aria-label="לביבות:"></i><b id="my-latkes">0</b></span>
         </div>
       </div>
       <button type="button" class="food-button latke-button" id="add-latke" aria-label="הוספת לביבה" disabled>
-        <i class="latke-mark" aria-hidden="true"></i>
+        <i class="latke-mark latke-art" id="add-latke-art" aria-hidden="true"></i>
         <span>+ לביבה</span>
       </button>
     </footer>

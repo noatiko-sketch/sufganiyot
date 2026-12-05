@@ -297,6 +297,9 @@ function fillDonutRain(screen, rain) {
   }
 }
 
+// The all-groups overview screen is hidden from users for now. Set to true to bring back its menu entry.
+const showGroupsOverview = false;
+
 export function createDialogs(handlers) {
   const screen = document.getElementById('flow-screen');
   const game = document.querySelector('.shell');
@@ -586,7 +589,8 @@ export function createDialogs(handlers) {
     contact.rel = 'noopener noreferrer';
     contact.addEventListener('click', () => side.close());
     const panel = element('nav', 'side-panel');
-    panel.append(exit, choose('הפרופיל שלי', profile), contact, choose('תמונת מצב - כל הקבוצות', competition));
+    panel.append(exit, choose('הפרופיל שלי', profile), contact);
+    if (showGroupsOverview) panel.append(choose('תמונת מצב - כל הקבוצות', competition));
     side.replaceChildren(panel);
     side.showModal();
   }

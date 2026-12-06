@@ -413,8 +413,15 @@ export function createDialogs(handlers) {
     const field = inviteField();
     const status = statusLine();
     let attempt = 0;
+    let closeTimer;
     const send = button('שליחה', async () => {
       const current = ++attempt;
+      // The share sheet opens over this popup, which closes itself three seconds later.
+      clearTimeout(closeTimer);
+      closeTimer = setTimeout(() => {
+        // A copy that needs manual selection keeps the popup, so the link stays reachable.
+        if (current === attempt && body.isConnected && field.hidden) close();
+      }, 3000);
       track('share_click', { group: created.id, source: 'first_group' });
       await shareInvite(handlers.inviteText(created), field, status, () => current === attempt && body.isConnected,
         (method) => track('share_result', { group: created.id, method, source: 'first_group' }));

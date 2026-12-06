@@ -350,6 +350,7 @@ export function createDialogs(handlers) {
   function show(title) {
     if (!screen.hidden) close();
     if (!dialog.open) initialFocus = document.activeElement;
+    dialog.classList.toggle('is-share-prompt', false);
     const header = element('header', 'dialog-header');
     const heading = element('h2', '', title);
     heading.id = 'app-dialog-title';
@@ -401,6 +402,28 @@ export function createDialogs(handlers) {
       pickName({ newGroup: { id: groupId, name: groupName } });
     });
     body.append(form);
+  }
+
+  // Shown once, right after a new player has named themselves in their first group.
+  function sharePrompt(created) {
+    const body = show('שלח קישור להצטרפות');
+    dialog.classList.toggle('is-share-prompt', true);
+    initialFocus = document.getElementById('share-group');
+    track('share_prompt_view', { group: created.id });
+    const field = inviteField();
+    const status = statusLine();
+    let attempt = 0;
+    const send = button('שליחה', async () => {
+      const current = ++attempt;
+      track('share_click', { group: created.id, source: 'first_group' });
+      await shareInvite(handlers.inviteText(created), field, status, () => current === attempt && body.isConnected,
+        (method) => track('share_result', { group: created.id, method, source: 'first_group' }));
+    }, 'primary share-prompt-button');
+    body.append(
+      element('p', 'share-prompt-text', 'שלח קישור להצטרפות'),
+      send, field, status
+    );
+    send.focus();
   }
 
   // Joining through a link, or naming yourself in a group you are creating.
@@ -480,8 +503,9 @@ export function createDialogs(handlers) {
         await handlers.enterGroup({ group: group.id, name, icon: picker.value, member: match });
       }
       if (body.isConnected) {
-        close();
-        if (created) document.getElementById('share-group').focus();
+        // Only the first group of a new player ends here; later groups use createGroup.
+        if (created) sharePrompt(created);
+        else close();
       }
     });
     if (group) form.append(privacyNotice());

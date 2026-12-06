@@ -1373,3 +1373,46 @@ button.food-button.is-pressed:not(:disabled) {
 @keyframes side-in {
   from { transform: translateX(100%); }
 }
+
+/* Offered once after a new player creates their first group. */
+.share-prompt-text {
+  margin: 0;
+  text-align: center;
+  font-size: 1.5rem;
+  font-weight: 900;
+  overflow-wrap: anywhere;
+}
+
+/* One plain surface: no header band, only a small close button in the corner. */
+.is-share-prompt .dialog-header {
+  position: absolute;
+  inset-block-start: 0;
+  inset-inline: 0;
+  min-block-size: 0;
+  padding: 12px;
+  border: 0;
+  background: none;
+  pointer-events: none;
+}
+
+.is-share-prompt .dialog-header h2 {
+  position: absolute;
+  inline-size: 1px;
+  block-size: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+
+.is-share-prompt .dialog-close {
+  pointer-events: auto;
+}
+
+.is-share-prompt .dialog-body {
+  padding-block-start: 64px;
+}
+
+.dialog-button.share-prompt-button {
+  inline-size: 100%;
+  min-block-size: 68px;
+  font-size: 1.375rem;
+}

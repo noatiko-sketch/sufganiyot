@@ -2,7 +2,7 @@ import { restorePreviewProfile } from "./profile-transfer.js";
 import { createApi } from './api.js?v=19';
 import { track } from './analytics.js?v=1';
 import { service } from './config.js';
-import { createDialogs, iconOf, inviteField, inviteMessage, paintIcon, shareInvite } from './dialogs.js?v=25';
+import { createDialogs, iconOf, inviteField, inviteMessage, paintIcon, shareInvite } from './dialogs.js?v=28';
 
 await restorePreviewProfile();
 const api = createApi(service);
@@ -376,6 +376,7 @@ const dialogs = createDialogs({
   // Runs in the queue, so counts tapped just before opening are already saved.
   loadGroups: () => serialized(() => api.groups(token)),
   getState: () => snapshot,
+  inviteText: (group) => inviteMessage(group.name, inviteUrl(group.id)),
   createProfileAndGroup: (name, icon, group) => serialized(async () => {
     token = ownToken;
     await api.register(token, name);

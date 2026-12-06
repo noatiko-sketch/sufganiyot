@@ -456,6 +456,17 @@ try {
   assert.ok(newPlayer.shareButton());
   assert.equal(new URL(newPlayer.location.href).searchParams.has('group'), false);
 
+  // Invitations sent before the channel mark existed, and links with an unexpected mark, join exactly the same way.
+  for (const [label, via] of [['old link without a mark', null], ['unexpected mark', '<b>x</b>']]) {
+    const link = new URL(firstLink);
+    if (via === null) link.searchParams.delete('via');
+    else link.searchParams.set('via', via);
+    const guest = browser(link.toString());
+    await onboarding(guest, `${named.multi} ${label === 'unexpected mark' ? 'ב' : 'א'}`, named.first);
+    assert.equal(guest.group(), named.first, `${label} did not join the group`);
+    assert.equal(new URL(guest.location.href).searchParams.has('group'), false);
+  }
+
   const second = await createGroup(owner, named.second);
   demo.groups.push({name:named.second, id:second});
   owner.shareButton().click();

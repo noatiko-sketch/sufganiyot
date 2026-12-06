@@ -23,7 +23,7 @@ const assets = new Map([
   ['/assets/sufganiyah.webp', ['assets/sufganiyah.webp', 'image/webp']],
   ['/assets/levivot.webp', ['assets/levivot.webp', 'image/webp']],
   ['/assets/share.jpg', ['assets/share.jpg', 'image/jpeg']],
-  ['/assets/share-cool.jpg', ['assets/share-cool.jpg', 'image/jpeg']],
+  ['/assets/share-app.jpg', ['assets/share-app.jpg', 'image/jpeg']],
   ['/assets/donuts12.webp', ['assets/donuts12.webp', 'image/webp']]
 ]);
 

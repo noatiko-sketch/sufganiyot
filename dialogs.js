@@ -393,6 +393,7 @@ export function createDialogs(handlers) {
     const form = element('form');
     const input = nameField(name);
     const groupId = crypto.randomUUID();
+    input.addEventListener('input', () => track('group_name_typing', { group: groupId, first: true }), { once: true });
     form.append(field('שם הקבוצה', input));
     formAction(form, 'המשך', statusLine(), async () => {
       const groupName = nameValue(input, 'יש להזין שם.');
@@ -677,6 +678,7 @@ export function createDialogs(handlers) {
     const input = nameField();
     const status = statusLine();
     const groupId = crypto.randomUUID();
+    input.addEventListener('input', () => track('group_name_typing', { group: groupId, first: false }), { once: true });
     form.append(field('שם הקבוצה', input));
     formAction(form, 'יצירת קבוצה', status, async () => {
       await handlers.createGroup(nameValue(input, 'יש להזין שם.'), groupId);

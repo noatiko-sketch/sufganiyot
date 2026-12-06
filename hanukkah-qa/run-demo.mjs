@@ -279,11 +279,18 @@ async function createGroup(session, name) {
 const inviteText = (name, url) =>
   `תיכנסו לתחרות סופגניות של ה״${name}״. *יש מנצחים אבל משני הצדדים*\n${url}`;
 const copiedLink = (text) => text.split('\n').at(-1);
+// A shared invitation says how it left the device: the share sheet or a copy.
+const viaLink = (link, via) => {
+  const url = new URL(link);
+  url.searchParams.set('via', via);
+  return url.toString();
+};
 
 function joinPath(session, groupId, name) {
   const link = copiedLink(session.clipboard);
   assert.match(link, /^http:\/\/127\.0\.0\.1:\d+\/\?group=/);
   assert.equal(new URL(link).searchParams.get('group'), groupId);
+  assert.equal(new URL(link).searchParams.get('via'), 'copy');
   assert.equal(session.clipboard, inviteText(name, link));
   return link;
 }
@@ -427,7 +434,7 @@ try {
     shareFailure = failure;
     sheet.shareButton().click();
     await new Promise(resolve => setTimeout(resolve, 20));
-    assert.equal(sheet.shared.at(-1), JSON.stringify({ text: inviteText(named.first, firstLink) }));
+    assert.equal(sheet.shared.at(-1), JSON.stringify({ text: inviteText(named.first, viaLink(firstLink, 'share')) }));
     assert.deepEqual([sheet.clipboard, sheetToast.textContent, sheetField.hidden], [null, '', true]);
   }
   shareFailure = Object.assign(new Error('blocked'), { name: 'NotAllowedError' });

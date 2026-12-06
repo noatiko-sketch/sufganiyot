@@ -1,4 +1,4 @@
-import { track } from './analytics.js?v=1';
+import { track } from './analytics.js?v=2';
 
 export const iconCount = 24;
 // Both sheets are 4 × 3 grids: icons 0–11 are donuts, 12–23 are latkes.
@@ -208,7 +208,21 @@ function showToast(text, duration = 1000) {
   }, duration);
 }
 
-async function copyInvite(message, field, status, isCurrent, report) {
+// Marks how an invitation left this device (share sheet or copy), so analytics can tell how its link was passed on.
+function markChannel(message, via) {
+  try {
+    return message.replace(/https?:\/\/\S+$/, (link) => {
+      const url = new URL(link);
+      url.searchParams.set('via', via);
+      return url.toString();
+    });
+  } catch {
+    return message;
+  }
+}
+
+async function copyInvite(rawMessage, field, status, isCurrent, report) {
+  const message = markChannel(rawMessage, 'copy');
   const copied = () => {
     report('copied');
     showToast('הקישור הועתק.');
@@ -245,7 +259,7 @@ async function copyInvite(message, field, status, isCurrent, report) {
 export async function shareInvite(message, field, status, isCurrent, report = () => {}) {
   if (navigator.share) {
     try {
-      await navigator.share({ text: message });
+      await navigator.share({ text: markChannel(message, 'share') });
       report('native');
       return;
     } catch (error) {

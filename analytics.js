@@ -48,7 +48,7 @@ function arrival() {
   const tagged = params.get('utm_source');
   if (tagged) return { source: tagged, medium: params.get('utm_medium'), campaign: params.get('utm_campaign') };
   if (params.get('fbclid') || params.get('igshid')) return { source: 'meta' };
-  if (params.get('group')) return { source: 'invite' };
+  if (params.get('group')) return { source: 'invite', medium: ['share', 'copy'].includes(params.get('via')) ? params.get('via') : null };
   if (referrer && referrer !== attempt(() => new URL(location.href).hostname)) return { source: referrer };
   return null;
 }
